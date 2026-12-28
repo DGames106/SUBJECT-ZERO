@@ -1,0 +1,202 @@
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+
+const web = http.createServer((q, r) => {
+  r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  fs.createReadStream(path.join(__dirname, 'index.html')).pipe(r);
+});
+const wss = new WebSocketServer({ server: web, maxPayload: 30000 });
+
+// Mapa: a união dos retângulos é a área caminhável. [x,y,l,a,nome]
+const MAP = [
+  [900,600,600,400,'Refeitório'], [900,100,600,300,'Administração'], [150,150,500,350,'Biologia'],
+  [150,1100,500,350,'Engenharia'], [1750,150,500,350,'Segurança'], [1750,1100,500,350,'Contenção'],
+  [1140,400,120,200], [650,240,250,120], [1500,240,250,120], [340,500,120,600],
+  [1940,500,120,600], [650,1210,1100,120], [1140,1000,120,210]
+];
+const ST = [
+  ['Carimbar relatórios',960,160],['Restaurar servidor',1440,340],['Alimentar a gosma',210,210],['Centrifugar amostra',590,440],
+  ['Calibrar reator',210,1390],['Soldar tubulação',590,1160],['Revisar câmeras',2190,210],['Trocar crachás',1810,440],
+  ['Trancar a cela 7',2190,1390],['Pesar o espécime',1810,1160]
+].map(([name,x,y], id) => ({ id, name, x, y }));
+const BUTTON = { x: 1200, y: 800 }, FIX = { luz: { x: 400, y: 1130 }, bio: { x: 400, y: 180 } };
+
+const rooms = new Map();
+const inside = (x, y) => MAP.some(([a,b,w,h]) => x >= a && x <= a+w && y >= b && y <= b+h);
+const dist = (a, b) => Math.hypot(a.x-b.x, a.y-b.y);
+const wall = (a, b) => { for (let i=1;i<16;i++) if (!inside(a.x+(b.x-a.x)*i/16, a.y+(b.y-a.y)*i/16)) return true; return false; };
+const send = (p, m) => p.ws?.readyState === 1 && p.ws.send(JSON.stringify(m));
+const all = (R, m) => R.players.forEach(p => send(p, m));
+const shuffle = a => { for (let i=a.length-1;i>0;i--) { const j = crypto.randomInt(i+1); [a[i],a[j]] = [a[j],a[i]]; } return a; };
+
+function start(R) {
+  R.players.forEach(p => { if (!p.ws) R.players.delete(p.id); });
+  const list = shuffle([...R.players.values()]);
+  const nA = Math.min(R.cfg.anomalies, Math.floor((list.length-1)/2));
+  list.forEach((p, i) => Object.assign(p, {
+    role: i < nA ? 'anomalia' : i === nA && list.length >= 6 ? 'cobaia' : 'funcionario',
+    alive: true, x: 1080 + (i%8)*35, y: 700 + Math.floor(i/8)*200, task: null, voted: null,
+    cd: Date.now()+15000, meetings: 1, tasks: shuffle(ST.map(s => s.id)).slice(0,4).map(id => ({ id, done: false }))
+  }));
+  Object.assign(R, { phase: 'jogo', bodies: [], sab: null, sabCd: Date.now()+20000 });
+  all(R, { t: 'log', text: 'IA do Complexo: “Turno iniciado. Todos aqui são perfeitamente humanos.”' });
+}
+
+function end(R, text) {
+  R.phase = 'fim'; R.until = Date.now() + 9000; R.sab = null;
+  R.result = { text, roles: [...R.players.values()].map(p => ({ name: p.name, role: p.role, alive: p.alive, done: p.tasks.filter(t => t.done).length })) };
+}
+
+function check(R) {
+  if (R.phase === 'lobby' || R.phase === 'fim') return;
+  const ps = [...R.players.values()], vivos = ps.filter(p => p.alive);
+  const a = vivos.filter(p => p.role === 'anomalia').length;
+  const work = ps.filter(p => p.role === 'funcionario').flatMap(p => p.tasks);
+  if (!a) end(R, 'Funcionários venceram: anomalias contidas.');
+  else if (a >= vivos.length - a) end(R, 'Anomalias venceram: o turno foi devorado.');
+  else if (work.every(t => t.done)) end(R, 'Funcionários venceram: procedimentos concluídos.');
+}
+
+function meeting(R, why) {
+  Object.assign(R, { phase: 'reuniao', until: Date.now() + 90000, bodies: [], sab: null });
+  R.players.forEach(p => { p.voted = null; p.task = null; p.dx = p.dy = 0; });
+  all(R, { t: 'log', text: why });
+}
+
+function tally(R) {
+  const n = {};
+  R.players.forEach(p => { if (p.alive && p.voted) n[p.voted] = (n[p.voted]||0) + 1; });
+  const [first, second] = Object.entries(n).sort((a,b) => b[1]-a[1]);
+  const out = first && first[0] !== 'skip' && first[1] !== second?.[1] ? R.players.get(first[0]) : null;
+  R.phase = 'jogo';
+  R.players.forEach(p => { p.cd = Date.now() + R.cfg.cooldown*1000; });
+  if (!out) return all(R, { t: 'log', text: 'Ninguém foi contido. A IA finge estar aliviada.' });
+  out.alive = false;
+  all(R, { t: 'log', text: `${out.name} foi trancado na câmara de descarte.` });
+  if (out.role === 'cobaia') end(R, `${out.name} (Cobaia) venceu: queria ser descartado.`);
+}
+
+function action(R, p, m) {
+  const now = Date.now();
+  if (m.t === 'move') { p.dx = Math.sign(+m.dx || 0); p.dy = Math.sign(+m.dy || 0); }
+  else if (m.t === 'talk') p.talk = !!m.on;
+  else if (m.t === 'rtc') { const q = R.players.get(m.to); if (q) send(q, { t: 'rtc', from: p.id, data: m.data }); }
+  else if (m.t === 'look') { p.color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : p.color; p.hat = String(m.hat||'').slice(0,4); }
+  else if (m.t === 'chat') {
+    const text = String(m.text||'').slice(0,160);
+    R.players.forEach(q => { if (R.phase === 'lobby' || R.phase === 'fim' || (p.alive && R.phase === 'reuniao') || (!p.alive && !q.alive)) send(q, { t: 'log', text: `${p.alive?'':'[morto] '}${p.name}: ${text}` }); });
+  }
+  else if (m.t === 'start' && p.id === R.host && (R.phase === 'lobby' || R.phase === 'fim')) {
+    R.cfg = { max: Math.min(16, Math.max(4, +m.max||12)), anomalies: Math.min(3, Math.max(1, +m.anomalies||2)), cooldown: 25, range: Math.min(450, Math.max(150, +m.range||350)) };
+    R.pub = !!m.pub;
+    if ([...R.players.values()].filter(q => q.ws).length >= 4) start(R); else send(p, { t: 'log', text: 'São necessários pelo menos 4 jogadores.' });
+  }
+  else if (R.phase === 'reuniao' && m.t === 'vote' && p.alive && !p.voted && (m.id === 'skip' || R.players.get(m.id)?.alive)) p.voted = m.id;
+  else if (R.phase !== 'jogo') return;
+  else if (m.t === 'use') {
+    if (R.sab && p.alive && dist(p, FIX[R.sab.type]) < 90) { R.sab = null; return all(R, { t: 'log', text: `${p.name} resolveu a sabotagem.` }); }
+    const s = p.tasks.find(t => !t.done && dist(p, ST[t.id]) < 80);
+    if (s) p.task = { id: s.id, until: now + 3000 };
+  }
+  else if (!p.alive) return;
+  else if (m.t === 'kill' && p.role === 'anomalia' && now > p.cd) {
+    const q = [...R.players.values()].find(q => q.alive && q.role !== 'anomalia' && dist(p,q) < 70 && !wall(p,q));
+    if (q) { q.alive = false; q.task = null; p.cd = now + R.cfg.cooldown*1000; R.bodies.push({ x: q.x, y: q.y, name: q.name, color: q.color }); }
+  }
+  else if (m.t === 'report') { const b = R.bodies.find(b => dist(p,b) < 110); if (b) meeting(R, `${p.name} encontrou o que sobrou de ${b.name}.`); }
+  else if (m.t === 'meeting' && p.meetings && !R.sab && dist(p,BUTTON) < 110) { p.meetings--; meeting(R, `${p.name} apertou o botão de emergência.`); }
+  else if (m.t === 'sab' && p.role === 'anomalia' && !R.sab && now > R.sabCd && FIX[m.type]) {
+    R.sab = { type: m.type, until: now + 45000 }; R.sabCd = now + 70000;
+    all(R, { t: 'log', text: m.type === 'luz' ? 'IA: “Falha de energia. Conserto na Engenharia.”' : 'IA: “Vazamento biológico! 45 s para conter na Biologia.”' });
+  }
+}
+
+wss.on('connection', ws => {
+  let R, p;
+  ws.on('message', raw => {
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m) return;
+    if (p) return p.ws === ws && action(R, p, m);
+    if (m.t !== 'join') return;
+    let code = String(m.code||'').toUpperCase().slice(0,5);
+    if (m.mode === 'create') { do code = crypto.randomBytes(3).toString('hex').slice(0,5).toUpperCase(); while (rooms.has(code)); rooms.set(code, { code, players: new Map(), phase: 'lobby', cfg: { max: 16, range: 350 }, pub: false, bodies: [] }); }
+    if (m.mode === 'quick') code = [...rooms.values()].find(r => r.pub && r.phase === 'lobby' && r.players.size < r.cfg.max)?.code;
+    R = rooms.get(code);
+    if (!R) return ws.send(JSON.stringify({ t: 'error', text: 'Sala não encontrada. Confira o código ou crie uma.' }));
+    p = [...R.players.values()].find(q => q.token === m.token);
+    if (p && R.phase === 'lobby' && p.ws?.readyState === 1) p = null;
+    if (p) { p.ws?.close(4000); R.players.forEach(q => q !== p && send(q, { t: 'reset', id: p.id })); }
+    else {
+      if (R.phase !== 'lobby' || R.players.size >= R.cfg.max) { R = null; return ws.send(JSON.stringify({ t: 'error', text: 'Sala cheia ou partida em andamento.' })); }
+      p = { id: crypto.randomUUID().slice(0,8), token: crypto.randomUUID(), name: String(m.name||'Cobaia').slice(0,14), color: '#7ce0b0', hat: '', x: 1200, y: 800, dx: 0, dy: 0, alive: true, tasks: [] };
+      action(R, p, { ...m, t: 'look' });
+      R.players.set(p.id, p); R.host ||= p.id;
+    }
+    p.ws = ws;
+    send(p, { t: 'welcome', id: p.id, token: p.token, code: R.code, map: MAP, stations: ST, fix: FIX, button: BUTTON });
+  });
+  ws.on('close', () => {
+    if (!p || p.ws !== ws) return;
+    p.ws = null; p.dx = p.dy = 0;
+    R.players.forEach(q => send(q, { t: 'reset', id: p.id }));
+    if (R.phase === 'lobby') R.players.delete(p.id);
+    if (R.host === p.id) R.host = [...R.players.values()].find(q => q.ws)?.id;
+  });
+});
+
+setInterval(() => rooms.forEach(R => {
+  const now = Date.now(), ps = [...R.players.values()];
+  if (ps.some(p => p.ws)) R.empty = 0; else if (now - (R.empty ||= now) > 120000) return rooms.delete(R.code);
+  R.host ||= ps.find(p => p.ws)?.id;
+  if (R.phase === 'fim' && now > R.until) {
+    R.phase = 'lobby'; R.bodies = [];
+    ps.forEach(p => { if (!p.ws) R.players.delete(p.id); Object.assign(p, { alive: true, role: null, tasks: [], task: null }); });
+  }
+  if (R.phase !== 'reuniao') ps.forEach(p => {
+    if (p.task && (p.dx || p.dy)) p.task = null;
+    const k = p.dx && p.dy ? 9 : 13;
+    if (inside(p.x + p.dx*k, p.y)) p.x += p.dx*k;
+    if (inside(p.x, p.y + p.dy*k)) p.y += p.dy*k;
+    if (p.task && now > p.task.until) { p.tasks.find(t => t.id === p.task.id).done = true; p.task = null; }
+  });
+  if (R.phase === 'jogo' && R.sab && now > R.sab.until) {
+    if (R.sab.type === 'bio') end(R, 'Anomalias venceram: falha irreversível.'); else R.sab = null;
+  }
+  if (R.phase === 'reuniao' && (now > R.until || ps.every(p => !p.alive || !p.ws || p.voted))) tally(R);
+  check(R);
+
+  // Quem ouve quem, decidido no servidor
+  const open = R.phase === 'lobby' || R.phase === 'fim';
+  const gain = (to, from) => {
+    if (open) return 1;
+    if (!from.alive) return to.alive ? 0 : 1;
+    if (R.phase === 'reuniao' || !to.alive) return to.alive || R.phase === 'reuniao' ? 1 : Math.max(0, 1 - dist(to,from)/R.cfg.range);
+    return Math.max(0, 1 - dist(to,from)/R.cfg.range) * (wall(to,from) ? 0.25 : 1);
+  };
+  const g = new Map(ps.map(a => [a.id, new Map(ps.filter(b => b !== a).map(b => [b.id, gain(a,b)]))]));
+  ps.forEach(me => send(me, {
+    t: 'state', phase: R.phase, host: R.host, max: R.cfg.max, left: Math.ceil((R.until - now)/1000) || 0,
+    me: { alive: me.alive, role: me.role, tasks: me.tasks, busy: !!me.task, voted: me.voted, cd: Math.max(0, Math.ceil((me.cd - now)/1000)) || 0 },
+    sab: R.sab?.type, result: R.phase === 'fim' || R.phase === 'lobby' ? R.result : null,
+    bodies: R.bodies.filter(b => dist(me,b) < 450),
+    // posições distantes não são enviadas (dificulta trapaça)
+    players: ps.map(q => {
+      const playing = R.phase === 'jogo' || R.phase === 'reuniao';
+      // fantasmas só aparecem para mortos
+      const see = !playing || q === me || !me.alive || (q.alive && (R.phase === 'reuniao' || dist(me,q) < 450));
+      return { id: q.id, name: q.name, color: q.color, hat: q.hat, on: !!q.ws, alive: R.phase === 'jogo' && me.alive && q !== me ? true : q.alive,
+        x: see ? q.x : null, y: see ? q.y : null, talk: see && q.talk, mate: me.role === 'anomalia' && q.role === 'anomalia' };
+    }),
+    hear: Object.fromEntries(g.get(me.id)),
+    to: ps.filter(q => q !== me && g.get(q.id).get(me.id) > 0).map(q => q.id)
+  }));
+}), 50);
+
+// se a porta estiver ocupada (outra janela do jogo aberta), usa a próxima
+let port = +process.env.PORT || 3000;
+wss.on('error', () => {});
+module.exports = new Promise(resolve => {
+  web.on('error', e => { if (e.code !== 'EADDRINUSE') throw e; web.listen(++port); });
+  web.on('listening', () => { console.log('SUBJECT ZERO em http://localhost:' + port); resolve(port); });
+  web.listen(port);
+});
