@@ -40,7 +40,7 @@ const BUTTON = { x: 1200, y: 800 }, FIX = { luz: { x: 400, y: 1130 }, bio: { x: 
 
 const rooms = new Map();
 const inside = (x, y) => MAP.some(([a,b,w,h]) => x >= a && x <= a+w && y >= b && y <= b+h);
-const free = (x, y) => inside(x, y) && !SOLID.some(([a,b,w,h]) => x > a-16 && x < a+w+16 && y > b-12 && y < b+h+12);
+const free = (x, y) => inside(x-12, y) && inside(x+12, y) && inside(x, y-12) && inside(x, y+12) && !SOLID.some(([a,b,w,h]) => x > a-16 && x < a+w+16 && y > b-12 && y < b+h+12);
 // mesma sala ou corredor
 const sameArea = (a, b) => MAP.some(([x,y,w,h]) => [a,b].every(p => p.x >= x && p.x <= x+w && p.y >= y && p.y <= y+h));
 const dist = (a, b) => Math.hypot(a.x-b.x, a.y-b.y);
@@ -50,7 +50,8 @@ const all = (R, m) => R.players.forEach(p => send(p, m));
 const shuffle = a => { for (let i=a.length-1;i>0;i--) { const j = crypto.randomInt(i+1); [a[i],a[j]] = [a[j],a[i]]; } return a; };
 
 function start(R) {
-  R.players.forEach(p => { if (!p.ws && !p.bot) R.players.delete(p.id); p.path = p.goal = null; p.wait = 0; });
+  R.played = 0;
+  R.players.forEach(p => { p.mon = false; if (!p.ws && !p.bot) R.players.delete(p.id); p.path = p.goal = null; p.wait = 0; });
   const list = shuffle([...R.players.values()]);
   const nA = Math.min(R.cfg.anomalies, Math.floor((list.length-1)/2));
   list.forEach((p, i) => Object.assign(p, {
@@ -79,7 +80,7 @@ function check(R) {
 
 function meeting(R, why) {
   Object.assign(R, { phase: 'reuniao', until: Date.now() + 90000, bodies: [], sab: null });
-  R.players.forEach(p => { p.voted = null; p.task = null; p.dx = p.dy = 0; });
+  R.players.forEach(p => { p.mon = false; p.voted = null; p.task = null; p.dx = p.dy = 0; });
   all(R, { t: 'log', text: why });
 }
 
@@ -98,7 +99,7 @@ function tally(R) {
 
 function action(R, p, m) {
   const now = Date.now();
-  if (m.t === 'move') { p.dx = Math.sign(+m.dx || 0); p.dy = Math.sign(+m.dy || 0); }
+  if (m.t === 'move') { let x = +m.dx || 0, y = +m.dy || 0; const n = Math.max(1, Math.hypot(x,y)); p.dx = x/n; p.dy = y/n; }
   else if (m.t === 'talk') p.talk = !!m.on;
   else if (m.t === 'rtc') { const q = R.players.get(m.to); if (q) send(q, { t: 'rtc', from: p.id, data: m.data }); }
   else if (m.t === 'look') { p.color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : p.color; p.hat = String(m.hat||'').slice(0,4); }
@@ -133,6 +134,7 @@ function action(R, p, m) {
     if (p.task && now - p.task.from > 1500 && dist(p, ST[p.task.id]) < 80) { p.tasks.find(t => t.id === p.task.id).done = true; p.task = null; }
   }
   else if (!p.alive) return;
+  else if (m.t === 'transform' && p.role === 'anomalia' && R.played >= 420000) p.mon = !p.mon;
   else if (m.t === 'kill' && p.role === 'anomalia' && now > p.cd) {
     const q = [...R.players.values()].find(q => q.alive && q.role !== 'anomalia' && dist(p,q) < 70 && !wall(p,q));
     if (q) { q.alive = false; q.task = null; send(q, { t: 'morte', by: { name: p.name, color: p.color, hat: p.hat } }); p.cd = now + R.cfg.cooldown*1000; R.bodies.push({ x: q.x, y: q.y, name: q.name, color: q.color }); }
@@ -211,6 +213,7 @@ function think(R, p, now) {
     const near = others.filter(q => sameArea(p,q)), victim = near.find(q => q.role !== 'anomalia' && dist(p,q) < 65);
     // só ataca quando há poucas testemunhas
     if (victim && now > p.cd && near.length <= 2) { action(R, p, { t: 'kill' }); p.path = null; p.goal = null; }
+    if (R.played >= 420000 && !p.mon && !crypto.randomInt(100)) action(R, p, { t: 'transform' });
     if (!crypto.randomInt(600)) action(R, p, { t: 'sab', type: pick(['luz','bio']) });
   }
   if (R.sab && p.alive && p.role !== 'anomalia' && p.name < 'M') {
@@ -276,9 +279,10 @@ setInterval(() => rooms.forEach(R => {
     R.phase = 'lobby'; R.bodies = [];
     ps.forEach(p => { if (!p.ws && !p.bot) R.players.delete(p.id); p.path = p.goal = null; Object.assign(p, { alive: true, role: null, tasks: [], task: null }, lobbySpot()); });
   }
+  if (R.phase === 'jogo') R.played += 50;
   if (R.phase !== 'reuniao') ps.forEach(p => {
     if (p.task && (p.dx || p.dy)) p.task = null;
-    const k = p.dx && p.dy ? 9 : 13;
+    const k = p.mon ? 16 : 13;
     if (free(p.x + p.dx*k, p.y)) p.x += p.dx*k;
     if (free(p.x, p.y + p.dy*k)) p.y += p.dy*k;
   });
@@ -301,7 +305,7 @@ setInterval(() => rooms.forEach(R => {
   ps.forEach(me => {
     const sees = q => sameArea(me,q) && (R.sab?.type !== 'luz' || me.role === 'anomalia' || dist(me,q) < 150);
     send(me, {
-    t: 'state', phase: R.phase, host: R.host, max: R.cfg.max, left: Math.ceil((R.until - now)/1000) || 0,
+    t: 'state', clock: Math.floor((R.played || 0)/1000), phase: R.phase, host: R.host, max: R.cfg.max, left: Math.ceil((R.until - now)/1000) || 0,
     me: { alive: me.alive, role: me.role, tasks: me.tasks, busy: me.task ? me.task.id : null, voted: me.voted, cd: Math.max(0, Math.ceil((me.cd - now)/1000)) || 0 },
     sab: R.sab?.type, result: R.phase === 'fim' || R.phase === 'lobby' ? R.result : null,
     bodies: R.bodies.filter(b => !me.alive || sees(b)),
@@ -311,7 +315,7 @@ setInterval(() => rooms.forEach(R => {
       // fantasmas só aparecem para mortos
       const see = !playing || q === me || !me.alive || (q.alive && (R.phase === 'reuniao' || sees(q)));
       return { id: q.id, name: q.name, color: q.color, hat: q.hat, on: !!q.ws, alive: R.phase === 'jogo' && me.alive && q !== me ? true : q.alive,
-        x: see ? q.x : null, y: see ? q.y : null, talk: see && q.talk, mate: me.role === 'anomalia' && q.role === 'anomalia' };
+        x: see ? q.x : null, y: see ? q.y : null, talk: see && q.talk, mon: see && !!q.mon, mate: me.role === 'anomalia' && q.role === 'anomalia' };
     }),
     hear: Object.fromEntries(g.get(me.id)),
     to: ps.filter(q => q !== me && g.get(q.id).get(me.id) > 0).map(q => q.id)

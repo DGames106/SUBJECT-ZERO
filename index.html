@@ -45,8 +45,10 @@ body:not(.mob) #joy,body:not(.mob) [data-a=ptt],body:not(.mob) [data-a=chat]{dis
 .bar2{position:relative;height:36px;background:#140e2b;border-radius:10px;margin:12px 0;overflow:hidden}
 .bar2 i,.bar2 u{position:absolute;top:0;bottom:0}.bar2 i{left:38%;width:24%;background:#2f946c}.bar2 u{width:8px;background:#d6ff4b}
 body.cena .box,body.cena #bar,body.cena #joy{display:none!important}
+#rel{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:3;background:#14040ccc;border:2px solid #7a0d1c;border-radius:8px;padding:4px 12px;font:bold 20px monospace;color:#ff5a6e;white-space:nowrap;pointer-events:none}
+.mob #rel{font-size:13px}
 </style>
-<canvas id="gl"></canvas><canvas id="c"></canvas><div id="fx" hidden></div><div id="task" class="box" hidden></div><div id="opts" class="box" hidden><h3>⚙️ Configurações</h3><p><label><input type="checkbox" id="mob"> Modo mobile</label></p><p><label><input type="checkbox" id="som"> Sons</label></p><button id="fechar">Fechar</button></div><div id="joy" hidden><div id="knob"></div></div><div id="bar" hidden><button data-a="use"><b>✋</b>Usar<small>E</small></button><button data-a="report"><b>📢</b>Reportar<small>R</small></button><button data-a="meeting"><b>🚨</b>Reunião<small>M</small></button><button data-a="kill"><b>🔪</b>Atacar<small>K</small></button><button data-a="luz"><b>💡</b>Apagar luz<small>1</small></button><button data-a="bio"><b>☣️</b>Vazamento<small>2</small></button><button data-a="vozes"><b>🎙️</b>Vozes<small>Tab</small></button><button data-a="ptt"><b>🗣️</b>Falar</button><button data-a="chat"><b>💬</b>Chat</button><button data-a="cfg"><b>⚙️</b>Opções</button></div>
+<canvas id="gl"></canvas><canvas id="c"></canvas><div id="fx" hidden></div><div id="rel" hidden></div><div id="task" class="box" hidden></div><div id="opts" class="box" hidden><h3>⚙️ Configurações</h3><p><label><input type="checkbox" id="mob"> Modo mobile</label></p><p><label><input type="checkbox" id="som"> Sons</label></p><button id="fechar">Fechar</button></div><div id="joy" hidden><div id="knob"></div></div><div id="bar" hidden><button data-a="use"><b>✋</b>Usar<small>E</small></button><button data-a="report"><b>📢</b>Reportar<small>R</small></button><button data-a="meeting"><b>🚨</b>Reunião<small>M</small></button><button data-a="kill"><b>🔪</b>Atacar<small>K</small></button><button data-a="transform"><b>👹</b>Transformar<small>T</small></button><button data-a="luz"><b>💡</b>Apagar luz<small>1</small></button><button data-a="bio"><b>☣️</b>Vazamento<small>2</small></button><button data-a="vozes"><b>🎙️</b>Vozes<small>Tab</small></button><button data-a="ptt"><b>🗣️</b>Falar</button><button data-a="chat"><b>💬</b>Chat</button><button data-a="cfg"><b>⚙️</b>Opções</button></div>
 <div id="menu" class="box"><h1>SUBJECT ZERO</h1>
 <input id="name" placeholder="Seu nome" maxlength="14"><br>
 Cor <input id="color" type="color" value="#7ce0b0"> Chapéu <select id="hat"><option value="">Nenhum</option><option value="🎩">Cartola</option><option value="👑">Coroa</option><option value="🧠">Cérebro</option><option value="🐙">Polvo</option><option value="🍳">Frigideira</option><option value="🚧">Cone</option></select><br>
@@ -207,7 +209,7 @@ function ui(){
     if(S.host===W.id)h+=`<div id="cfg"></div>`;
   }else h+=`<p>${R[me.role]}${me.alive?'':' <b>Você morreu; tarefas ainda contam.</b>'}</p>`+
     me.tasks.map(t=>`${t.done?'✅':'⬜'} ${W.stations[t.id].name}`).join('<br>')+
-    `<p>Mova com WASD${me.role==='anomalia'?`<br>Ataque: ${me.cd?me.cd+' s':'pronto'}`:''}</p>`;
+    `<p>WASD anda, mouse ou setas olham (clique na tela; Esc solta o mouse)${me.role==='anomalia'?`<br>Ataque: ${me.cd?me.cd+' s':'pronto'}`:''}</p>`;
   const outros=S.players.filter(p=>p.id!==W.id&&p.on),ok=outros.filter(p=>pcs[p.id]?.pc.connectionState==='connected').length;
   h+=`<p>🎙️ Microfone: ${mic?'funcionando':micErro||'aguardando permissão'}<br>🔗 Voz conectada: ${ok}/${outros.length}</p>`;
   set('hud',h);
@@ -224,11 +226,21 @@ $('hud').onclick=e=>{const alvo=e.target.dataset.ban;if(alvo&&confirm_(e.target)
 $('meet').onclick=e=>{const d=e.target.dataset;if(d.vote)send({t:'vote',id:d.vote});if(d.off)off.has(d.off)?off.delete(d.off):off.add(d.off)};
 $('meet').oninput=e=>{const o=pcs[e.target.dataset.vol];if(o)o.vol=+e.target.value};
 $('chat').onkeydown=e=>{if(e.key==='Enter'){send({t:'chat',text:e.target.value});e.target.value='';e.target.blur()}};
-function move(){send({t:'move',dx:!!keys.d-!!keys.a,dy:!!keys.s-!!keys.w})}
+let yaw=0,pitch=0,ultimo='',ultimoT=0;
+function move(){
+  const f=!!keys.w-!!keys.s,r=!!keys.d-!!keys.a,n=Math.hypot(f,r)||1,dx=+((f*Math.sin(yaw)-r*Math.cos(yaw))/n).toFixed(2),dy=+((f*Math.cos(yaw)+r*Math.sin(yaw))/n).toFixed(2);
+  const k=dx+','+dy;if(k!==ultimo){ultimo=k;send({t:'move',dx,dy})}
+}
+function olhar(x,y){yaw-=x;pitch=Math.max(-.6,Math.min(.6,pitch-y))}
+let arrasto=null;
+addEventListener('mousemove',e=>{if(document.pointerLockElement)olhar(e.movementX*.0025,e.movementY*.0025)});
+$('c').onpointerdown=e=>{if(e.pointerType==='mouse'&&$('c').requestPointerLock)$('c').requestPointerLock();else{arrasto={id:e.pointerId,x:e.clientX,y:e.clientY};$('c').setPointerCapture(e.pointerId)}};
+$('c').onpointermove=e=>{if(arrasto?.id===e.pointerId){olhar((e.clientX-arrasto.x)*.006,(e.clientY-arrasto.y)*.004);arrasto.x=e.clientX;arrasto.y=e.clientY}};
+$('c').onpointerup=$('c').onpointercancel=()=>arrasto=null;
 onkeydown=e=>{
   if(['text','number',''].includes(e.target.type)&&e.target.tagName==='INPUT')return;
   const k=e.key.toLowerCase();if(k==='tab')e.preventDefault();if(e.repeat)return;keys[k]=1;move();
-  const a={e:'use',k:'kill',r:'report',m:'meeting'}[k];if(a)send({t:a});
+  const a={t:'transform',e:'use',k:'kill',r:'report',m:'meeting'}[k];if(a)send({t:a});
   if(k==='1'||k==='2')send({t:'sab',type:k==='1'?'luz':'bio'});
 };
 onkeyup=e=>{keys[e.key.toLowerCase()]=0;move()};
@@ -237,7 +249,7 @@ onblur=()=>{keys={};move()};
 function circle(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
 function rr(x,y,w,h,r,c){g.beginPath();g.roundRect(x,y,w,h,r);g.fillStyle=c;g.fill()}
 function txt(t,x,y,size,c='#fff'){g.font=`bold ${size}px 'Trebuchet MS'`;g.lineWidth=3;g.strokeStyle='#140e2b';g.strokeText(t,x,y);g.fillStyle=c;g.fillText(t,x,y)}
-const ICON=['📋','🖥️','🟢','🧫','☢️','🔧','📹','🪪','🔒','⚖️'],HUE=['#4a4c5e','#5c5344','#3b534b','#5a4338','#384a5e','#523f50'],pos={};
+const ICON=['📋','🖥️','🟢','🧫','☢️','🔧','📹','🪪','🔒','⚖️'],HUE=['#34363f','#3d382f','#28382f','#3a2b26','#252f3b','#362a35'],pos={};
 let stepAt=0,sol,scene,cam,gl,zonas,marcas,botaoFix;const atores={},corpos=new Map(),mats={},geos={};
 const mat=(c,o=1)=>mats[c+o]||=new THREE.MeshStandardMaterial({color:c,roughness:.72,metalness:.12,transparent:o<1,opacity:o});
 const geo=(k,f)=>geos[k]||=f();
@@ -287,10 +299,8 @@ function chapeu(C,h){
 function morrer(by){
   if(!scene)return;const me=S.players.find(p=>p.id===W.id),sc=new THREE.Scene();sc.background=new THREE.Color('#14040c');
   sc.add(new THREE.HemisphereLight('#ff99aa','#200a30',.6));const l=new THREE.PointLight('#ff3355',1.6,600);l.position.set(0,140,80);sc.add(l);
-  const v=boneco({...me,alive:true}),k=boneco({...by,alive:true});sc.add(v.G,k.G);
+  const v=boneco({...me,alive:true}),k=boneco({...by,alive:true,mon:true});sc.add(v.G,k.G);
   cil(sc,170,6,'#3a1530',0,-4,0);k.G.scale.setScalar(1.3);
-  for(const s of[-3,3])luz(k.C,2,'#ff1133',s,63,8.5);
-  box(k.C,9,6,3,'#1a0008',0,56.5,8);for(let i=0;i<5;i++){cone(k.C,.9,3,'#e8e2d0',-3.6+i*1.8,58.5,10).rotation.x=Math.PI;cone(k.C,.9,3,'#e8e2d0',-3.6+i*1.8,54.5,10)}
   const c=new THREE.PerspectiveCamera(45,1,1,2000);
   cena={sc,c,v,k,nome:by.name,t0:Date.now()};document.body.classList.add('cena');
   tone(70,1.4,'sawtooth',0,.2,50);tone(900,.35,'square',1.5,.25,60);
@@ -308,22 +318,24 @@ const contem=([x,y,w,h],a,b,f=0)=>a>=x-f&&a<=x+w+f&&b>=y-f&&b<=y+h+f;
 function montar(){
   gl=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true});gl.setPixelRatio(Math.min(devicePixelRatio,1.5));
   scene=new THREE.Scene();scene.background=new THREE.Color('#05060a');
-  cam=new THREE.PerspectiveCamera(50,1,10,6000);
-  scene.add(new THREE.HemisphereLight('#cfd6ff','#2a1850',.6));
-  sol=new THREE.DirectionalLight('#ffe8c8',.55);scene.add(sol,sol.target);
-  if(!isMob()){gl.shadowMap.enabled=true;gl.shadowMap.type=THREE.PCFSoftShadowMap;sol.castShadow=true;sol.shadow.mapSize.set(1024,1024);Object.assign(sol.shadow.camera,{left:-600,right:600,top:600,bottom:-600,near:10,far:1500});sol.shadow.bias=-.002}
+  cam=new THREE.PerspectiveCamera(72,1,3,3000);
+  scene.add(new THREE.HemisphereLight('#6d7a99','#12060a',.32));
+  scene.fog=new THREE.FogExp2('#04050a',.0026);
+  const lanterna=new THREE.SpotLight('#fff1d0',1.35,650,.6,.55);lanterna.target.position.set(0,0,-1);cam.add(lanterna,lanterna.target);scene.add(cam);
   zonas=W.map.map(([x,y,w,h,n],i)=>{
     const G=new THREE.Group();scene.add(G);
-    if(n){const cor=['#ffe6c4','#ffd29a','#a8ffd9','#ffb08a','#a9d2ff','#e8b0ff'][i%6],p=new THREE.PointLight(cor,.7,Math.max(w,h)*.9);p.position.set(x+w/2,130,y+h/2);G.add(p);
+    if(n){const cor=['#ffe6c4','#ffd29a','#a8ffd9','#ffb08a','#a9d2ff','#e8b0ff'][i%6],p=new THREE.PointLight(cor,.5,Math.max(w,h)*.8);p.position.set(x+w/2,100,y+h/2);G.add(p);anims.push(t=>p.intensity=Math.sin(t/97+i*7)+Math.sin(t/53+i)>1.5?.05:.42+Math.sin(t/900+i)*.1);
+      for(let j=0;j<3;j++){const m=add(G,new THREE.CircleGeometry(9+j*7,9),mat('#3a0508',.85),x+40+(i*97+j*61)%(w-80),.9+j*.05,y+40+(i*53+j*113)%(h-80));m.rotation.x=-Math.PI/2}
       for(const[a,b,L,A]of[[w/2,14,w-40,6],[w/2,h-14,w-40,6],[14,h/2,6,h-40],[w-14,h/2,6,h-40]])add(G,new THREE.BoxGeometry(L,1,A),glow(cor),x+a,.8,y+b)}
     box(G,w,4,h,n?HUE[i%6]:'#383b47',x+w/2,-2-(n?0:.5),y+h/2);
+    box(G,w,4,h,'#14151c',x+w/2,n?114:114.5,y+h/2);
     for(let a=50;a<w;a+=50)box(G,2,1,h,'#2c2754',x+a,.3,y+h/2);
     // paredes: só onde o lado de fora não é caminhável
     const lado=(len,ponto,horizontal)=>{let ini=null;for(let a=0;a<=len;a+=10){
       const[px,py]=ponto(a),livre=a<len&&!W.map.some(r=>contem(r,...ponto(a,1)));
       if(livre&&ini===null)ini=a;
-      if(!livre&&ini!==null){const L=a-ini,[cx,cy]=ponto(ini+L/2),baixa=horizontal&&cy>y+1;
-        box(G,horizontal?L:10,baixa?14:55,horizontal?10:L,'#7d8494',cx,baixa?7:27,cy);ini=null}}};
+      if(!livre&&ini!==null){const L=a-ini,[cx,cy]=ponto(ini+L/2);
+        box(G,horizontal?L:10,112,horizontal?10:L,'#555963',cx,56,cy);ini=null}}};
     lado(w,(a,f=0)=>[x+a,y-f*6],true);lado(w,(a,f=0)=>[x+a,y+h+f*6],true);
     lado(h,(a,f=0)=>[x-f*6,y+a],false);lado(h,(a,f=0)=>[x+w+f*6,y+a],false);
     return G;
@@ -366,8 +378,15 @@ function boneco(p){
   if(tipo===3){bola(C,8.3,cabelo,0,65,-2.5,o).scale.set(1,.85,1);box(C,11,7,4,'#2a2f3a',0,58,8,o);for(const s of[-5.5,5.5])tubo(C,2.6,2.6,4,'#6d7480',s,57,10).rotation.x=Math.PI/2;box(C,15,17,7,'#2a2f3a',0,40,-10,o)}
   const H=new THREE.Group();H.scale.setScalar(.65);H.position.y=33.6+(p.hat&&tipo===1?3:0);C.add(H);chapeu(H,p.hat);
   cil(G,13,1,'#000000',0,.8,0,.35*o);
+  if(p.mon){
+    for(const s of[-3,3])luz(C,2,'#ff1133',s,63,8.5);
+    box(C,9,6,3,'#1a0008',0,56.5,8);for(let i=0;i<5;i++){cone(C,.9,3,'#e8e2d0',-3.6+i*1.8,58.5,10).rotation.x=Math.PI;cone(C,.9,3,'#e8e2d0',-3.6+i*1.8,54.5,10)}
+    for(let i=0;i<5;i++)cone(C,3,16,'#2a070c',(i%2?3:-3),52-i*6,-11).rotation.x=-1.9;
+    for(const b of bracos){bola(b,5,'#3a0a10',0,-22,0);for(const d of[-3,0,3])cone(b,1.2,11,'#e8e2d0',d,-30,2).rotation.x=Math.PI}
+    bola(C,7,'#5a0d16',-9,50,-3);bola(C,5,'#5a0d16',10,34,2);G.scale.setScalar(1.3);
+  }
   G.traverse(m=>{if(m.isMesh&&p.alive)m.castShadow=true});scene.add(G);
-  return{G,C,pes:[...pernas,...bracos],key:p.color+p.hat+p.alive};
+  return{G,C,pes:[...pernas,...bracos],key:p.color+p.hat+p.alive+!!p.mon};
 }
 function draw(){
   requestAnimationFrame(draw);
@@ -380,11 +399,11 @@ function draw(){
   for(const p of S.players){
     let a=atores[p.id];
     if(p.x===null){if(a)a.G.visible=false;delete pos[p.id];continue}
-    if(!a||a.key!==p.color+p.hat+p.alive){if(a)scene.remove(a.G);a=atores[p.id]=boneco(p)}
+    if(!a||a.key!==p.color+p.hat+p.alive+!!p.mon){if(a)scene.remove(a.G);a=atores[p.id]=boneco(p)}
     let q=pos[p.id];if(!q||Math.hypot(p.x-q.x,p.y-q.y)>150)q=pos[p.id]={x:p.x,y:p.y,r:0};
     const dx=p.x-q.x,dy=p.y-q.y,anda=Math.hypot(dx,dy)>1.5;q.x+=dx*.25;q.y+=dy*.25;
     if(anda)q.r=Math.atan2(dx,dy);
-    a.G.visible=true;a.G.position.set(q.x,p.alive?0:12+Math.sin(t/300)*5,q.y);
+    a.G.visible=p.id!==W.id;a.G.position.set(q.x,p.alive?0:12+Math.sin(t/300)*5,q.y);
     let giro=q.r-a.G.rotation.y;giro=Math.atan2(Math.sin(giro),Math.cos(giro));a.G.rotation.y+=giro*.25;
     a.C.position.y=anda?Math.abs(Math.sin(t/110))*2:Math.sin(t/600)*.5;
     a.pes.forEach((f,i)=>f.rotation.x=anda?Math.sin(t/110+(i===1||i===2?Math.PI:0))*(i<2?.65:.5):0);
@@ -399,8 +418,16 @@ function draw(){
   botaoFix.visible=!!S.sab;if(S.sab){const f=W.fix[S.sab];botaoFix.position.set(f.x,40+Math.sin(t/150)*10,f.y)}
   const m=pos[W.id];if(!m)return;
   if(Math.hypot(me.x-m.x,me.y-m.y)>2&&t>stepAt&&me.alive){stepAt=t+280;tone(90,.05,'triangle',0,.08)}
-  const z=isMob()?1.25:1;cam.aspect=cv.width/cv.height;cam.updateProjectionMatrix();
-  sol.position.set(m.x-250,500,m.y+200);sol.target.position.set(m.x,0,m.y);cam.position.set(m.x,520*z,m.y+400*z);cam.lookAt(m.x,0,m.y);gl.render(scene,cam);
+  const giro=(!!keys.arrowleft-!!keys.arrowright)*.045;if(giro)olhar(-giro,0);
+  if((keys.w||keys.a||keys.s||keys.d)&&t-ultimoT>80){ultimoT=t;move()}
+  if(document.pointerLockElement&&(S.phase==='reuniao'||!$('task').hidden))document.exitPointerLock();
+  cam.aspect=cv.width/cv.height;cam.updateProjectionMatrix();
+  const olho=(me.mon?80:62)+(me.alive?Math.hypot(me.x-m.x,me.y-m.y)>2?Math.sin(t/110)*2:0:20);
+  cam.position.set(m.x,olho,m.y);cam.lookAt(m.x+Math.sin(yaw)*Math.cos(pitch),olho+Math.sin(pitch),m.y+Math.cos(yaw)*Math.cos(pitch));gl.render(scene,cam);
+  $('rel').hidden=S.phase!=='jogo'&&S.phase!=='reuniao';
+  const solto=S.clock>=420,mm=v=>String(v).padStart(2,'0');
+  $('rel').textContent=mm(Math.floor(S.clock/60))+':'+mm(S.clock%60)+(solto?' ☠ FORMA VERDADEIRA LIBERADA':'');
+  if(S.phase==='jogo'&&me.alive&&Math.random()<.002)tone(45+Math.random()*40,2.5,'sawtooth',0,.07,30);
   g.textAlign='center';
   const v=new THREE.Vector3(),rotulo=(texto,x,h,y,cor,tam=14)=>{v.set(x,h,y).project(cam);if(v.z<1)txt(texto,(v.x+1)/2*cv.width,(1-v.y)/2*cv.height,tam,cor)};
   for(const p of S.players)if(p.x!==null){const q=pos[p.id];rotulo((p.talk?'🔊 ':'')+p.name,q.x,92,q.y,p.mate?'#ff6b85':'#fff')}
@@ -413,7 +440,7 @@ function draw(){
     W.map.forEach(([x,y,w,h,n],i)=>{if(x<2400){g.fillStyle=n?HUE[i%6]:'#4a4478';g.fillRect(mx+x*k,my+y*k,w*k,h*k)}});
     W.map.forEach(([x,y,w,h,n])=>{if(n&&k>=.07&&x<2400)txt(n,mx+(x+w/2)*k,my+(y+h/2)*k+3,Math.max(8,k*75))});
     S.me.tasks.forEach(q=>{if(!q.done)circle(mx+W.stations[q.id].x*k,my+W.stations[q.id].y*k,4,'#d6ff4b')});
-    circle(mx+m.x*k,my+m.y*k,5,'#fff');
+    circle(mx+m.x*k,my+m.y*k,5,'#fff');g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.moveTo(mx+m.x*k,my+m.y*k);g.lineTo(mx+m.x*k+Math.sin(yaw)*12,my+m.y*k+Math.cos(yaw)*12);g.stroke();
   }
   buttons(me);
 }
@@ -424,7 +451,7 @@ function buttons(me){
   const ok={use:on&&((S.sab&&a&&near(W.fix[S.sab],90))||S.me.tasks.some(t=>!t.done&&near(W.stations[t.id],80))),
     report:on&&a&&S.bodies.some(b=>near(b,110)),meeting:on&&a&&!S.sab&&near(W.button,110),
     kill:on&&a&&!S.me.cd&&S.players.some(p=>p.id!==W.id&&!p.mate&&p.alive&&p.x!==null&&near(p,70)),luz:on&&a&&!S.sab,bio:on&&a&&!S.sab};
-  for(const b of $('bar').children){const n=b.dataset.a;if(n in ok)b.disabled=!ok[n];if(['kill','luz','bio'].includes(n))b.hidden=!(an&&on&&a)}
+  for(const b of $('bar').children){const n=b.dataset.a;if(n in ok)b.disabled=!ok[n];if(['kill','luz','bio'].includes(n))b.hidden=!(an&&on&&a);if(n==='transform'){b.hidden=!(an&&on&&a&&S.clock>=420)}}
 }
 // sons gerados pelo navegador
 let ac,quiet=false;
