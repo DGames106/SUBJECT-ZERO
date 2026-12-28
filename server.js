@@ -249,7 +249,7 @@ wss.on('connection', ws => {
       R.players.set(p.id, p); R.host ||= p.id;
     }
     p.ws = ws;
-    send(p, { t: 'welcome', id: p.id, token: p.token, code: R.code, map: MAP, stations: ST, fix: FIX, button: BUTTON });
+    send(p, { t: 'welcome', id: p.id, token: p.token, code: R.code, map: MAP, stations: ST, fix: FIX, button: BUTTON, solid: SOLID });
   });
   ws.on('close', () => {
     if (!p || p.ws !== ws) return;
