@@ -12,7 +12,24 @@ const MAP = [
   [900,600,600,400,'Refeitório'], [900,100,600,300,'Administração'], [150,150,500,350,'Biologia'],
   [150,1100,500,350,'Engenharia'], [1750,150,500,350,'Segurança'], [1750,1100,500,350,'Contenção'],
   [1140,400,120,200], [650,240,250,120], [1500,240,250,120], [340,500,120,600],
-  [1940,500,120,600], [650,1210,1100,120], [1140,1000,120,210]
+  [1940,500,120,600], [650,1210,1100,120], [1140,1000,120,210],
+  [600,650,200,300,'Enfermaria'], [460,740,140,120], [800,740,100,120],
+  [1600,650,200,300,'Arquivo'], [1500,740,100,120], [1800,740,140,120],
+  [950,1420,500,160,'Depósito'], [1140,1330,120,90],
+  [2600,600,700,450,'Sala de Espera']
+];
+const lobbySpot = () => ({ x: 2760 + crypto.randomInt(380), y: 760 + crypto.randomInt(220) });
+// objetos sólidos [x,y,largura,altura], nas mesmas posições do desenho
+const SOLID = [
+  [965,678,90,44],[1345,678,90,44],[965,888,90,44],[1345,888,90,44],
+  [950,290,110,46],[1320,150,110,46],[1320,240,110,46],[908,345,34,28],[1458,112,34,28],[1452,195,36,30],
+  [185,290,50,100],[260,290,50,100],[335,290,50,100],[558,168,44,36],[163,448,34,26],[603,278,34,26],
+  [170,1125,140,37],[490,1125,140,37],[475,1375,120,55],[170,1218,40,90],
+  [1860,165,272,96],[1764,178,32,26],[2202,372,36,32],
+  [1800,1330,100,100],[1930,1330,100,100],[2060,1330,100,100],
+  [620,665,90,40],[620,895,90,40],[1620,665,160,35],[1620,900,160,35],
+  [2640,620,140,40],[3120,620,140,40],
+  [980,1470,60,60],[1360,1500,60,60],[1300,1440,60,60]
 ];
 const ST = [
   ['Carimbar relatórios',960,160],['Restaurar servidor',1440,340],['Alimentar a gosma',210,210],['Centrifugar amostra',590,440],
@@ -23,6 +40,9 @@ const BUTTON = { x: 1200, y: 800 }, FIX = { luz: { x: 400, y: 1130 }, bio: { x: 
 
 const rooms = new Map();
 const inside = (x, y) => MAP.some(([a,b,w,h]) => x >= a && x <= a+w && y >= b && y <= b+h);
+const free = (x, y) => inside(x, y) && !SOLID.some(([a,b,w,h]) => x > a-16 && x < a+w+16 && y > b-12 && y < b+h+12);
+// mesma sala ou corredor
+const sameArea = (a, b) => MAP.some(([x,y,w,h]) => [a,b].every(p => p.x >= x && p.x <= x+w && p.y >= y && p.y <= y+h));
 const dist = (a, b) => Math.hypot(a.x-b.x, a.y-b.y);
 const wall = (a, b) => { for (let i=1;i<16;i++) if (!inside(a.x+(b.x-a.x)*i/16, a.y+(b.y-a.y)*i/16)) return true; return false; };
 const send = (p, m) => p.ws?.readyState === 1 && p.ws.send(JSON.stringify(m));
@@ -96,7 +116,12 @@ function action(R, p, m) {
   else if (m.t === 'use') {
     if (R.sab && p.alive && dist(p, FIX[R.sab.type]) < 90) { R.sab = null; return all(R, { t: 'log', text: `${p.name} resolveu a sabotagem.` }); }
     const s = p.tasks.find(t => !t.done && dist(p, ST[t.id]) < 80);
-    if (s) p.task = { id: s.id, until: now + 3000 };
+    if (s && !p.task) p.task = { id: s.id, from: now };
+  }
+  else if (m.t === 'cancel') p.task = null;
+  else if (m.t === 'done') {
+    // o servidor confere: tarefa aberta, tempo mínimo e jogador ainda perto
+    if (p.task && now - p.task.from > 1500 && dist(p, ST[p.task.id]) < 80) { p.tasks.find(t => t.id === p.task.id).done = true; p.task = null; }
   }
   else if (!p.alive) return;
   else if (m.t === 'kill' && p.role === 'anomalia' && now > p.cd) {
@@ -128,7 +153,7 @@ wss.on('connection', ws => {
     if (p) { p.ws?.close(4000); R.players.forEach(q => q !== p && send(q, { t: 'reset', id: p.id })); }
     else {
       if (R.phase !== 'lobby' || R.players.size >= R.cfg.max) { R = null; return ws.send(JSON.stringify({ t: 'error', text: 'Sala cheia ou partida em andamento.' })); }
-      p = { id: crypto.randomUUID().slice(0,8), token: crypto.randomUUID(), name: String(m.name||'Cobaia').slice(0,14), color: '#7ce0b0', hat: '', x: 1200, y: 800, dx: 0, dy: 0, alive: true, tasks: [] };
+      p = { id: crypto.randomUUID().slice(0,8), token: crypto.randomUUID(), name: String(m.name||'Cobaia').slice(0,14), color: '#7ce0b0', hat: '', ...lobbySpot(), dx: 0, dy: 0, alive: true, tasks: [] };
       action(R, p, { ...m, t: 'look' });
       R.players.set(p.id, p); R.host ||= p.id;
     }
@@ -150,14 +175,13 @@ setInterval(() => rooms.forEach(R => {
   R.host ||= ps.find(p => p.ws)?.id;
   if (R.phase === 'fim' && now > R.until) {
     R.phase = 'lobby'; R.bodies = [];
-    ps.forEach(p => { if (!p.ws) R.players.delete(p.id); Object.assign(p, { alive: true, role: null, tasks: [], task: null }); });
+    ps.forEach(p => { if (!p.ws) R.players.delete(p.id); Object.assign(p, { alive: true, role: null, tasks: [], task: null }, lobbySpot()); });
   }
   if (R.phase !== 'reuniao') ps.forEach(p => {
     if (p.task && (p.dx || p.dy)) p.task = null;
     const k = p.dx && p.dy ? 9 : 13;
-    if (inside(p.x + p.dx*k, p.y)) p.x += p.dx*k;
-    if (inside(p.x, p.y + p.dy*k)) p.y += p.dy*k;
-    if (p.task && now > p.task.until) { p.tasks.find(t => t.id === p.task.id).done = true; p.task = null; }
+    if (free(p.x + p.dx*k, p.y)) p.x += p.dx*k;
+    if (free(p.x, p.y + p.dy*k)) p.y += p.dy*k;
   });
   if (R.phase === 'jogo' && R.sab && now > R.sab.until) {
     if (R.sab.type === 'bio') end(R, 'Anomalias venceram: falha irreversível.'); else R.sab = null;
@@ -174,22 +198,25 @@ setInterval(() => rooms.forEach(R => {
     return Math.max(0, 1 - dist(to,from)/R.cfg.range) * (wall(to,from) ? 0.25 : 1);
   };
   const g = new Map(ps.map(a => [a.id, new Map(ps.filter(b => b !== a).map(b => [b.id, gain(a,b)]))]));
-  ps.forEach(me => send(me, {
+  ps.forEach(me => {
+    const sees = q => sameArea(me,q) && (R.sab?.type !== 'luz' || me.role === 'anomalia' || dist(me,q) < 150);
+    send(me, {
     t: 'state', phase: R.phase, host: R.host, max: R.cfg.max, left: Math.ceil((R.until - now)/1000) || 0,
-    me: { alive: me.alive, role: me.role, tasks: me.tasks, busy: !!me.task, voted: me.voted, cd: Math.max(0, Math.ceil((me.cd - now)/1000)) || 0 },
+    me: { alive: me.alive, role: me.role, tasks: me.tasks, busy: me.task ? me.task.id : null, voted: me.voted, cd: Math.max(0, Math.ceil((me.cd - now)/1000)) || 0 },
     sab: R.sab?.type, result: R.phase === 'fim' || R.phase === 'lobby' ? R.result : null,
-    bodies: R.bodies.filter(b => dist(me,b) < 450),
+    bodies: R.bodies.filter(b => !me.alive || sees(b)),
     // posições distantes não são enviadas (dificulta trapaça)
     players: ps.map(q => {
       const playing = R.phase === 'jogo' || R.phase === 'reuniao';
       // fantasmas só aparecem para mortos
-      const see = !playing || q === me || !me.alive || (q.alive && (R.phase === 'reuniao' || dist(me,q) < 450));
+      const see = !playing || q === me || !me.alive || (q.alive && (R.phase === 'reuniao' || sees(q)));
       return { id: q.id, name: q.name, color: q.color, hat: q.hat, on: !!q.ws, alive: R.phase === 'jogo' && me.alive && q !== me ? true : q.alive,
         x: see ? q.x : null, y: see ? q.y : null, talk: see && q.talk, mate: me.role === 'anomalia' && q.role === 'anomalia' };
     }),
     hear: Object.fromEntries(g.get(me.id)),
     to: ps.filter(q => q !== me && g.get(q.id).get(me.id) > 0).map(q => q.id)
-  }));
+    });
+  });
 }), 50);
 
 // se a porta estiver ocupada (outra janela do jogo aberta), usa a próxima
