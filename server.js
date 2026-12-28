@@ -114,6 +114,12 @@ function action(R, p, m) {
   else if ((m.t === 'addbot' || m.t === 'delbot') && p.id === R.host && R.phase === 'lobby') {
     if (m.t === 'addbot') addBot(R); else R.players.delete([...R.players.values()].reverse().find(q => q.bot)?.id);
   }
+  else if (m.t === 'ban' && p.id === R.host && (R.phase === 'lobby' || R.phase === 'fim') && m.id !== p.id) {
+    const q = R.players.get(m.id); if (!q) return;
+    if (q.uid) (R.banned ||= new Set()).add(q.uid);
+    send(q, { t: 'error', text: 'Você foi banido desta sala.' }); q.ws?.close(); R.players.delete(q.id);
+    R.players.forEach(o => send(o, { t: 'reset', id: q.id }));
+  }
   else if (R.phase === 'reuniao' && m.t === 'vote' && p.alive && !p.voted && (m.id === 'skip' || R.players.get(m.id)?.alive)) p.voted = m.id;
   else if (R.phase !== 'jogo') return;
   else if (m.t === 'use') {
@@ -129,7 +135,7 @@ function action(R, p, m) {
   else if (!p.alive) return;
   else if (m.t === 'kill' && p.role === 'anomalia' && now > p.cd) {
     const q = [...R.players.values()].find(q => q.alive && q.role !== 'anomalia' && dist(p,q) < 70 && !wall(p,q));
-    if (q) { q.alive = false; q.task = null; p.cd = now + R.cfg.cooldown*1000; R.bodies.push({ x: q.x, y: q.y, name: q.name, color: q.color }); }
+    if (q) { q.alive = false; q.task = null; send(q, { t: 'morte', by: { name: p.name, color: p.color, hat: p.hat } }); p.cd = now + R.cfg.cooldown*1000; R.bodies.push({ x: q.x, y: q.y, name: q.name, color: q.color }); }
   }
   else if (m.t === 'report') { const b = R.bodies.find(b => dist(p,b) < 110); if (b) meeting(R, `${p.name} encontrou o que sobrou de ${b.name}.`); }
   else if (m.t === 'meeting' && p.meetings && !R.sab && dist(p,BUTTON) < 110) { p.meetings--; meeting(R, `${p.name} apertou o botão de emergência.`); }
@@ -230,13 +236,15 @@ wss.on('connection', ws => {
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m) return;
-    if (p) return p.ws === ws && action(R, p, m);
+    if (p) return p.ws === ws && R.players.has(p.id) && action(R, p, m);
     if (m.t !== 'join') return;
     let code = String(m.code||'').toUpperCase().slice(0,5);
     if (m.mode === 'create') { do code = crypto.randomBytes(3).toString('hex').slice(0,5).toUpperCase(); while (rooms.has(code)); rooms.set(code, { code, players: new Map(), phase: 'lobby', cfg: { max: 16, range: 350 }, pub: false, bodies: [] }); }
     if (m.mode === 'quick') code = [...rooms.values()].find(r => r.pub && r.phase === 'lobby' && r.players.size < r.cfg.max)?.code;
     R = rooms.get(code);
     if (!R) return ws.send(JSON.stringify({ t: 'error', text: 'Sala não encontrada. Confira o código ou crie uma.' }));
+    const uid = String(m.uid||'').slice(0,40);
+    if (R.banned?.has(uid)) { R = null; return ws.send(JSON.stringify({ t: 'error', text: 'Você foi banido desta sala.' })); }
     p = [...R.players.values()].find(q => q.token === m.token);
     if (p && R.phase === 'lobby' && p.ws?.readyState === 1) p = null;
     if (p) { p.ws?.close(4000); R.players.forEach(q => q !== p && send(q, { t: 'reset', id: p.id })); }
@@ -244,7 +252,7 @@ wss.on('connection', ws => {
       // gente de verdade tem prioridade sobre bot
       if (R.phase === 'lobby' && R.players.size >= R.cfg.max) R.players.delete([...R.players.values()].find(q => q.bot)?.id);
       if (R.phase !== 'lobby' || R.players.size >= R.cfg.max) { R = null; return ws.send(JSON.stringify({ t: 'error', text: 'Sala cheia ou partida em andamento.' })); }
-      p = { id: crypto.randomUUID().slice(0,8), token: crypto.randomUUID(), name: String(m.name||'Cobaia').slice(0,14), color: '#7ce0b0', hat: '', ...lobbySpot(), dx: 0, dy: 0, alive: true, tasks: [] };
+      p = { uid, id: crypto.randomUUID().slice(0,8), token: crypto.randomUUID(), name: String(m.name||'Cobaia').slice(0,14), color: '#7ce0b0', hat: '', ...lobbySpot(), dx: 0, dy: 0, alive: true, tasks: [] };
       action(R, p, { ...m, t: 'look' });
       R.players.set(p.id, p); R.host ||= p.id;
     }
