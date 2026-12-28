@@ -208,7 +208,8 @@ function ui(){
   h+=`<p>🎙️ Microfone: ${mic?'funcionando':micErro||'aguardando permissão'}<br>🔗 Voz conectada: ${ok}/${outros.length}</p>`;
   set('hud',h);
   if($('cfg')&&!$('cfg').innerHTML){
-    $('cfg').innerHTML=`<p>Jogadores <input id="max" type="number" value="16" min="4" max="16"><br>Anomalias <input id="na" type="number" value="2" min="1" max="3"><br>Alcance da voz <input id="range" type="number" value="350" min="150" max="450"><br><label><input id="pub" type="checkbox">Sala pública</label><br><button id="go">Iniciar partida</button></p>`;
+    $('cfg').innerHTML=`<p>Jogadores <input id="max" type="number" value="16" min="4" max="16"><br>Anomalias <input id="na" type="number" value="2" min="1" max="3"><br>Alcance da voz <input id="range" type="number" value="350" min="150" max="450"><br><label><input id="pub" type="checkbox">Sala pública</label><br><button id="bmais">🤖 + Bot</button><button id="bmenos">− Bot</button><br><button id="go">Iniciar partida</button></p>`;
+    $('bmais').onclick=()=>send({t:'addbot'});$('bmenos').onclick=()=>send({t:'delbot'});
     $('go').onclick=()=>send({t:'start',max:$('max').value,anomalies:$('na').value,range:$('range').value,pub:$('pub').checked});
   }
   // vozes: silenciar e volume individual (aqui e na reunião)

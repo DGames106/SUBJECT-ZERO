@@ -50,7 +50,7 @@ const all = (R, m) => R.players.forEach(p => send(p, m));
 const shuffle = a => { for (let i=a.length-1;i>0;i--) { const j = crypto.randomInt(i+1); [a[i],a[j]] = [a[j],a[i]]; } return a; };
 
 function start(R) {
-  R.players.forEach(p => { if (!p.ws) R.players.delete(p.id); });
+  R.players.forEach(p => { if (!p.ws && !p.bot) R.players.delete(p.id); p.path = p.goal = null; p.wait = 0; });
   const list = shuffle([...R.players.values()]);
   const nA = Math.min(R.cfg.anomalies, Math.floor((list.length-1)/2));
   list.forEach((p, i) => Object.assign(p, {
@@ -109,7 +109,10 @@ function action(R, p, m) {
   else if (m.t === 'start' && p.id === R.host && (R.phase === 'lobby' || R.phase === 'fim')) {
     R.cfg = { max: Math.min(16, Math.max(4, +m.max||12)), anomalies: Math.min(3, Math.max(1, +m.anomalies||2)), cooldown: 25, range: Math.min(450, Math.max(150, +m.range||350)) };
     R.pub = !!m.pub;
-    if ([...R.players.values()].filter(q => q.ws).length >= 4) start(R); else send(p, { t: 'log', text: 'São necessários pelo menos 4 jogadores.' });
+    if ([...R.players.values()].filter(q => q.ws || q.bot).length >= 4) start(R); else send(p, { t: 'log', text: 'São necessários pelo menos 4 jogadores.' });
+  }
+  else if ((m.t === 'addbot' || m.t === 'delbot') && p.id === R.host && R.phase === 'lobby') {
+    if (m.t === 'addbot') addBot(R); else R.players.delete([...R.players.values()].reverse().find(q => q.bot)?.id);
   }
   else if (R.phase === 'reuniao' && m.t === 'vote' && p.alive && !p.voted && (m.id === 'skip' || R.players.get(m.id)?.alive)) p.voted = m.id;
   else if (R.phase !== 'jogo') return;
@@ -136,6 +139,92 @@ function action(R, p, m) {
   }
 }
 
+// ===== BOTS =====
+const pick = a => a[crypto.randomInt(a.length)];
+const NOMES = ['Zeca','Bolota','Pipoca','Dr. Nabo','Juju','Tonho','Meleca','Sardinha','Cleide','Faísca','Paçoca','Valdir','Mingau','Gosmênia','Parafuso','Kiko'];
+const CORES = ['#ff5e5e','#ffa13d','#ffe14d','#7ce06a','#4de1d2','#5aa0ff','#9d7bff','#ff7ac8','#c98a5a','#e8e8f0'];
+function addBot(R) {
+  if (R.players.size >= (R.cfg.max || 16)) return;
+  const used = [...R.players.values()].map(p => p.name), name = pick(NOMES.filter(n => !used.includes(n + ' 🤖')));
+  const id = 'bot-' + crypto.randomUUID().slice(0,6);
+  R.players.set(id, { id, bot: true, name: name + ' 🤖', color: pick(CORES), hat: pick(['','','🎩','👑','🧠','🐙','🍳','🚧']), ...lobbySpot(), dx: 0, dy: 0, alive: true, tasks: [] });
+}
+// caminho até o destino, desviando de paredes e objetos (busca em largura numa grade)
+function route(from, to) {
+  const C = 20, key = (x,y) => x + ',' + y, start = [Math.round(from.x/C), Math.round(from.y/C)];
+  const prev = new Map([[key(...start), null]]), queue = [start];
+  for (let i = 0; i < queue.length && i < 20000; i++) {
+    const [x,y] = queue[i];
+    if (Math.hypot(x*C - to.x, y*C - to.y) < 55) {
+      const path = []; for (let c = [x,y]; c; c = prev.get(key(...c))) path.unshift({ x: c[0]*C, y: c[1]*C });
+      return path;
+    }
+    for (const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const n = [x+a, y+b], k = key(...n);
+      if (!prev.has(k) && free(n[0]*C, n[1]*C)) { prev.set(k, [x,y]); queue.push(n); }
+    }
+  }
+  return [];
+}
+function walk(p) {
+  let left = 11;
+  while (p.path?.length && left > 0) {
+    const n = p.path[0], d = dist(p, n);
+    if (d <= left) { p.x = n.x; p.y = n.y; p.path.shift(); left -= d; }
+    else { p.x += (n.x-p.x)/d*left; p.y += (n.y-p.y)/d*left; left = 0; }
+  }
+}
+const room = p => MAP.find(([x,y,w,h,n]) => n && p.x >= x && p.x <= x+w && p.y >= y && p.y <= y+h)?.[4] || 'um corredor';
+function think(R, p, now) {
+  const others = [...R.players.values()].filter(q => q !== p && q.alive);
+  if (R.phase === 'reuniao') {
+    p.path = null;
+    if (!p.alive) return;
+    if (p.meet !== R.until) Object.assign(p, { meet: R.until, sayAt: now + 2000 + crypto.randomInt(9000), voteAt: now + 14000 + crypto.randomInt(20000), suspect: pick(others.filter(q => p.role !== 'anomalia' || q.role !== 'anomalia')) });
+    if (p.sayAt && now > p.sayAt) {
+      p.sayAt = 0; const s = p.suspect?.name;
+      action(R, p, { t: 'chat', text: pick([`Eu estava em ${room(p)}, juro.`, `Achei ${s} muito estranho...`, `${s}, onde você estava?`, 'Não vi nada, só a gosma me olhando.', 'Se não tiver prova, eu pulo.', `Voto em ${s}. É o jeito de andar.`]) });
+    }
+    if (!p.voted && now > p.voteAt) action(R, p, { t: 'vote', id: p.suspect && crypto.randomInt(2) ? p.suspect.id : 'skip' });
+    return;
+  }
+  if (R.phase !== 'jogo') {
+    if (!p.path?.length && !crypto.randomInt(80)) p.path = route(p, lobbySpot());
+    if (!crypto.randomInt(900)) action(R, p, { t: 'chat', text: pick(['bora jogar!', 'eu não sou a anomalia, já aviso', 'alguém viu meu crachá?', 'inicia aí, host', 'oi gente']) });
+    return walk(p);
+  }
+  if (p.alive && p.role !== 'anomalia') {
+    const b = R.bodies.find(b => sameArea(p,b));
+    if (b) {
+      if (dist(p,b) < 100) return action(R, p, { t: 'report' });
+      if (p.goal !== b) { p.goal = b; p.path = route(p, b); p.wait = 0; }
+      return walk(p);
+    }
+  }
+  if (p.alive && p.role === 'anomalia') {
+    const near = others.filter(q => sameArea(p,q)), victim = near.find(q => q.role !== 'anomalia' && dist(p,q) < 65);
+    // só ataca quando há poucas testemunhas
+    if (victim && now > p.cd && near.length <= 2) { action(R, p, { t: 'kill' }); p.path = null; p.goal = null; }
+    if (!crypto.randomInt(600)) action(R, p, { t: 'sab', type: pick(['luz','bio']) });
+  }
+  if (R.sab && p.alive && p.role !== 'anomalia' && p.name < 'M') {
+    const f = FIX[R.sab.type];
+    if (dist(p,f) < 85) return action(R, p, { t: 'use' });
+    if (p.goal !== f) { p.goal = f; p.path = route(p, f); p.wait = 0; }
+    return walk(p);
+  }
+  if (p.path?.length) return walk(p);
+  const task = p.goal?.task;
+  if (p.goal && dist(p, p.goal) < 80) {
+    p.wait ||= now + 3000 + crypto.randomInt(4000);
+    if (now < p.wait) return;
+    if (task) task.done = true;
+  }
+  p.wait = 0;
+  const next = p.tasks.find(t => !t.done), s = next ? ST[next.id] : pick(ST);
+  p.goal = { x: s.x, y: s.y, task: next }; p.path = route(p, s);
+}
+
 wss.on('connection', ws => {
   let R, p;
   ws.on('message', raw => {
@@ -152,6 +241,8 @@ wss.on('connection', ws => {
     if (p && R.phase === 'lobby' && p.ws?.readyState === 1) p = null;
     if (p) { p.ws?.close(4000); R.players.forEach(q => q !== p && send(q, { t: 'reset', id: p.id })); }
     else {
+      // gente de verdade tem prioridade sobre bot
+      if (R.phase === 'lobby' && R.players.size >= R.cfg.max) R.players.delete([...R.players.values()].find(q => q.bot)?.id);
       if (R.phase !== 'lobby' || R.players.size >= R.cfg.max) { R = null; return ws.send(JSON.stringify({ t: 'error', text: 'Sala cheia ou partida em andamento.' })); }
       p = { id: crypto.randomUUID().slice(0,8), token: crypto.randomUUID(), name: String(m.name||'Cobaia').slice(0,14), color: '#7ce0b0', hat: '', ...lobbySpot(), dx: 0, dy: 0, alive: true, tasks: [] };
       action(R, p, { ...m, t: 'look' });
@@ -175,7 +266,7 @@ setInterval(() => rooms.forEach(R => {
   R.host ||= ps.find(p => p.ws)?.id;
   if (R.phase === 'fim' && now > R.until) {
     R.phase = 'lobby'; R.bodies = [];
-    ps.forEach(p => { if (!p.ws) R.players.delete(p.id); Object.assign(p, { alive: true, role: null, tasks: [], task: null }, lobbySpot()); });
+    ps.forEach(p => { if (!p.ws && !p.bot) R.players.delete(p.id); p.path = p.goal = null; Object.assign(p, { alive: true, role: null, tasks: [], task: null }, lobbySpot()); });
   }
   if (R.phase !== 'reuniao') ps.forEach(p => {
     if (p.task && (p.dx || p.dy)) p.task = null;
@@ -183,10 +274,11 @@ setInterval(() => rooms.forEach(R => {
     if (free(p.x + p.dx*k, p.y)) p.x += p.dx*k;
     if (free(p.x, p.y + p.dy*k)) p.y += p.dy*k;
   });
+  ps.forEach(p => p.bot && R.phase !== 'fim' && think(R, p, Date.now()));
   if (R.phase === 'jogo' && R.sab && now > R.sab.until) {
     if (R.sab.type === 'bio') end(R, 'Anomalias venceram: falha irreversível.'); else R.sab = null;
   }
-  if (R.phase === 'reuniao' && (now > R.until || ps.every(p => !p.alive || !p.ws || p.voted))) tally(R);
+  if (R.phase === 'reuniao' && (now > R.until || ps.every(p => !p.alive || (!p.ws && !p.bot) || p.voted))) tally(R);
   check(R);
 
   // Quem ouve quem, decidido no servidor
