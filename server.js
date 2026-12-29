@@ -49,7 +49,16 @@ const send = (p, m) => p.ws?.readyState === 1 && p.ws.send(JSON.stringify(m));
 const all = (R, m) => R.players.forEach(p => send(p, m));
 const shuffle = a => { for (let i=a.length-1;i>0;i--) { const j = crypto.randomInt(i+1); [a[i],a[j]] = [a[j],a[i]]; } return a; };
 
+// o que um jogador consegue ver (vale para humanos e bots)
+function enxerga(R, me, q) {
+  if (!(sameArea(me,q) || (dist(me,q) < 500 && !wall(me,q)))) return false;
+  if (R.sab?.type !== 'luz' || me.role === 'anomalia' || !me.alive || dist(me,q) < 150) return true;
+  // no apagão, a lanterna revela o que está na frente
+  const d = dist(me,q);
+  return me.lamp !== false && !me.bot && d < 420 && ((q.x-me.x)*Math.sin(me.yaw||0) + (q.y-me.y)*Math.cos(me.yaw||0)) / d > .85 && !wall(me,q);
+}
 function start(R) {
+  R.players.forEach(p => { p.m = null; });
   R.played = 0;
   R.players.forEach(p => { p.mon = false; if (!p.ws && !p.bot) R.players.delete(p.id); p.path = p.goal = null; p.wait = 0; });
   const list = shuffle([...R.players.values()]);
@@ -78,7 +87,8 @@ function check(R) {
   else if (work.every(t => t.done)) end(R, 'Funcionários venceram: procedimentos concluídos.');
 }
 
-function meeting(R, why) {
+function meeting(R, why, corpo) {
+  analisar(R, corpo);
   Object.assign(R, { phase: 'reuniao', until: Date.now() + 90000, bodies: [], sab: null });
   R.players.forEach(p => { p.mon = false; p.voted = null; p.task = null; p.dx = p.dy = 0; });
   all(R, { t: 'log', text: why });
@@ -107,6 +117,7 @@ function action(R, p, m) {
   else if (m.t === 'look' && (R.phase === 'lobby' || R.phase === 'fim')) { p.color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : p.color; p.hat = ''; if (/^\d{1,2}(\.\d{1,2}){5}$/.test(m.skin)) p.skin = m.skin; }
   else if (m.t === 'chat') {
     const text = String(m.text||'').slice(0,160);
+    if (R.phase === 'reuniao' && p.alive) ouvir(R, p, text);
     R.players.forEach(q => { if (R.phase === 'lobby' || R.phase === 'fim' || (p.alive && R.phase === 'reuniao') || (!p.alive && !q.alive)) send(q, { t: 'log', text: `${p.alive?'':'[morto] '}${p.name}: ${text}` }); });
   }
   else if (m.t === 'start' && p.id === R.host && (R.phase === 'lobby' || R.phase === 'fim')) {
@@ -136,12 +147,12 @@ function action(R, p, m) {
     if (p.task && now - p.task.from > 1500 && dist(p, ST[p.task.id]) < 80) { p.tasks.find(t => t.id === p.task.id).done = true; p.task = null; }
   }
   else if (!p.alive) return;
-  else if (m.t === 'transform' && p.role === 'anomalia' && R.played >= 420000) p.mon = !p.mon;
+  else if (m.t === 'transform' && p.role === 'anomalia' && R.played >= 420000) { p.mon = !p.mon; if (p.mon) testemunhar(R, p); }
   else if (m.t === 'kill' && p.role === 'anomalia' && now > p.cd) {
     const q = [...R.players.values()].find(q => q.alive && q.role !== 'anomalia' && dist(p,q) < 70 && !wall(p,q));
-    if (q) { q.alive = false; q.task = null; send(q, { t: 'morte', by: { name: p.name, color: p.color, hat: p.hat } }); p.cd = now + R.cfg.cooldown*1000; R.bodies.push({ x: q.x, y: q.y, name: q.name, color: q.color }); }
+    if (q) { q.alive = false; q.task = null; send(q, { t: 'morte', by: { name: p.name, color: p.color, hat: p.hat } }); p.cd = now + R.cfg.cooldown*1000; R.bodies.push({ x: q.x, y: q.y, name: q.name, color: q.color, skin: q.skin, id: q.id, t: now }); testemunhar(R, p, q); }
   }
-  else if (m.t === 'report') { const b = R.bodies.find(b => dist(p,b) < 110); if (b) meeting(R, `${p.name} encontrou o que sobrou de ${b.name}.`); }
+  else if (m.t === 'report') { const b = R.bodies.find(b => dist(p,b) < 110); if (b) meeting(R, `${p.name} encontrou o que sobrou de ${b.name}.`, b); }
   else if (m.t === 'meeting' && p.meetings && !R.sab && dist(p,BUTTON) < 110) { p.meetings--; meeting(R, `${p.name} apertou o botão de emergência.`); }
   else if (m.t === 'sab' && p.role === 'anomalia' && !R.sab && now > R.sabCd && FIX[m.type]) {
     R.sab = { type: m.type, until: now + 45000 }; R.sabCd = now + 70000;
@@ -178,6 +189,7 @@ function route(from, to) {
 }
 function walk(p) {
   let left = 11;
+  if (p.path?.[0]) p.yaw = Math.atan2(p.path[0].x - p.x, p.path[0].y - p.y) || p.yaw;
   while (p.path?.length && left > 0) {
     const n = p.path[0], d = dist(p, n);
     if (d <= left) { p.x = n.x; p.y = n.y; p.path.shift(); left -= d; }
@@ -185,17 +197,101 @@ function walk(p) {
   }
 }
 const room = p => MAP.find(([x,y,w,h,n]) => n && p.x >= x && p.x <= x+w && p.y >= y && p.y <= y+h)?.[4] || 'um corredor';
+const nome = q => q.name.replace(' 🤖', '');
+const mente = p => p.m ||= { vistos: {}, ev: {}, ouvi: {}, at: 0 };
+function nota(p, id, s, why) {
+  const e = mente(p).ev[id] ||= { s: 0, peso: 0, why: '' };
+  e.s += s; if (s > e.peso) { e.peso = s; e.why = why; }
+}
+const botsVivos = R => [...R.players.values()].filter(p => p.bot && p.alive);
+// viu um ataque ou uma transformação: prova direta
+function testemunhar(R, autor, vitima) {
+  botsVivos(R).forEach(b => {
+    if (b === autor || b === vitima || b.role === 'anomalia' || !enxerga(R, b, autor) || (vitima && !enxerga(R, b, vitima))) return;
+    nota(b, autor.id, 200, vitima ? `EU VI ${nome(autor)} matar ${nome(vitima)} em ${room(vitima)}!` : `EU VI ${nome(autor)} virar um monstro em ${room(autor)}!`);
+  });
+}
+// guarda onde cada um foi visto (últimos 90 s)
+function observar(R, p, now) {
+  const m = mente(p); if (now < m.at) return; m.at = now + 500;
+  R.players.forEach(q => {
+    if (q === p || !q.alive || !enxerga(R, p, q)) return;
+    const v = m.vistos[q.id] ||= []; v.push({ x: q.x, y: q.y, t: now });
+    while (now - v[0].t > 90000) v.shift();
+  });
+}
+// ao achar um corpo, cada bot cruza o que viu com o local e a hora da morte
+function analisar(R, c) {
+  botsVivos(R).forEach(p => {
+    const m = mente(p); m.ouvi = {};
+    Object.values(m.ev).forEach(e => { if (e.peso < 100) { e.s /= 2; e.peso /= 2; } });
+    if (!c) return;
+    const vit = (m.vistos[c.id] || []).at(-1);
+    R.players.forEach(q => {
+      if (q === p || !q.alive) return;
+      const v = m.vistos[q.id] || [], agora = v.filter(a => Math.abs(a.t - c.t) < 8000);
+      if (agora.some(a => dist(a,c) < 220)) nota(p, q.id, 45, `Vi ${nome(q)} perto do corpo em ${room(c)}, bem na hora.`);
+      else if (agora.some(a => dist(a,c) > 450)) nota(p, q.id, -40, '');
+      if (vit && c.t - vit.t < 20000 && v.some(a => Math.abs(a.t - vit.t) < 600 && dist(a,vit) < 160)) nota(p, q.id, 25, `Vi ${nome(q)} junto com ${c.name.replace(' 🤖','')} pouco antes.`);
+    });
+  });
+}
+const limpa = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9,.;!? ]/g, '').trim();
+// entende o chat da reunião: quem está sendo acusado ou defendido
+function ouvir(R, autor, texto) {
+  const vivos = [...R.players.values()].filter(q => q.alive);
+  if (/\bfui eu\b/.test(limpa(texto))) return; // defesa própria: o nome citado é só vocativo
+  for (const frase of limpa(texto).split(/[,;!]|\.\s|\bmas\b/)) {
+    const citados = vivos.filter(q => { const n = limpa(nome(q)).replace(/[.?]/g, ''); return n && ` ${frase.replace(/[.?]/g, '')} `.includes(` ${n} `); });
+    let w = 18;
+    if (/inocente|\bconfio|limpo|comigo|longe|\bnao (foi|e|era|acho|vi|voto|votem)\b/.test(frase)) w = -20;
+    else if (/matar|matou|matando|atac|virar|virou|transform|monstro|anomalia|\bfoi (o|a)\b/.test(frase)) w = 45;
+    else if (/perto|junto|suspeit|\bsus\b|estranh|desconfi|\bvot|culpa|ment|corpo/.test(frase)) w = 30;
+    for (const alvo of citados) {
+      if (alvo === autor) continue;
+      botsVivos(R).forEach(b => {
+        if (b === autor) return;
+        const m = mente(b);
+        (m.ouvi[alvo.id] ||= {})[autor.id] = w;
+        m.ultima = Date.now();
+        if (w < 0 || m.respondeu === R.until) return;
+        let r = '';
+        if (b === alvo) r = `Não fui eu, ${nome(autor)}! Eu estava em ${room(b)}.`;
+        else if (b.role !== 'anomalia' && m.ev[alvo.id]?.s < 0) { r = `Não bate: vi ${nome(alvo)} longe dali.`; nota(b, autor.id, 20, `${nome(autor)} está acusando sem bater com o que vi.`); }
+        else if (b.role !== 'anomalia' && m.ev[alvo.id]?.s >= 40) r = `Concordo. ${m.ev[alvo.id].why}`;
+        if (r) { m.respondeu = R.until; m.resposta = { text: r, at: Date.now() + 1500 + crypto.randomInt(3000) }; }
+      });
+    }
+  }
+}
+// escolhe o voto pelas provas próprias + o que foi dito
+function julgar(R, p) {
+  const m = mente(p), anom = p.role === 'anomalia';
+  const notas = [...R.players.values()].filter(q => q !== p && q.alive && !(anom && q.role === 'anomalia')).map(q => {
+    let s = anom ? 0 : m.ev[q.id]?.s || 0;
+    for (const [de, w] of Object.entries(m.ouvi[q.id] || {})) s += w * (!anom && m.ev[de]?.s >= 40 ? .2 : 1);
+    // anomalia revida em quem a acusa (ou ao parceiro)
+    if (anom) R.players.forEach(a => { if (a.role === 'anomalia' && m.ouvi[a.id]?.[q.id] > 0) s += 25; });
+    return { q, s };
+  }).sort((a,b) => b.s - a.s);
+  const [a, b] = notas;
+  return a && a.s >= (anom ? 18 : 40) && a.s !== b?.s ? a : null;
+}
 function think(R, p, now) {
   const others = [...R.players.values()].filter(q => q !== p && q.alive);
   if (R.phase === 'reuniao') {
     p.path = null;
     if (!p.alive) return;
-    if (p.meet !== R.until) Object.assign(p, { meet: R.until, sayAt: now + 2000 + crypto.randomInt(9000), voteAt: now + 14000 + crypto.randomInt(20000), suspect: pick(others.filter(q => p.role !== 'anomalia' || q.role !== 'anomalia')) });
+    const m = mente(p), falar = text => action(R, p, { t: 'chat', text });
+    if (p.meet !== R.until) Object.assign(p, { meet: R.until, sayAt: now + 2000 + crypto.randomInt(9000), voteAt: now + 28000 + crypto.randomInt(15000) });
     if (p.sayAt && now > p.sayAt) {
-      p.sayAt = 0; const s = p.suspect?.name;
-      action(R, p, { t: 'chat', text: pick([`Eu estava em ${room(p)}, juro.`, `Achei ${s} muito estranho...`, `${s}, onde você estava?`, 'Não vi nada, só a gosma me olhando.', 'Se não tiver prova, eu pulo.', `Voto em ${s}. É o jeito de andar.`]) });
+      p.sayAt = 0;
+      const j = julgar(R, p), e = j && p.role !== 'anomalia' && m.ev[j.q.id];
+      falar(e?.why && e.s >= 20 ? e.why : j ? `Também desconfio de ${nome(j.q)}.` : `Não vi nada suspeito. Eu estava em ${room(p)}.`);
     }
-    if (!p.voted && now > p.voteAt) action(R, p, { t: 'vote', id: p.suspect && crypto.randomInt(2) ? p.suspect.id : 'skip' });
+    if (m.resposta && now > m.resposta.at) { const t = m.resposta.text; m.resposta = null; falar(t); }
+    // espera a discussão esfriar antes de votar
+    if (!p.voted && now > p.voteAt && (now - (m.ultima || 0) > 5000 || now > R.until - 15000)) action(R, p, { t: 'vote', id: julgar(R, p)?.q.id || 'skip' });
     return;
   }
   if (R.phase !== 'jogo') {
@@ -203,8 +299,9 @@ function think(R, p, now) {
     if (!crypto.randomInt(900)) action(R, p, { t: 'chat', text: pick(['bora jogar!', 'eu não sou a anomalia, já aviso', 'alguém viu meu crachá?', 'inicia aí, host', 'oi gente']) });
     return walk(p);
   }
+  if (p.alive) observar(R, p, now);
   if (p.alive && p.role !== 'anomalia') {
-    const b = R.bodies.find(b => sameArea(p,b));
+    const b = R.bodies.find(b => enxerga(R, p, b));
     if (b) {
       if (dist(p,b) < 100) return action(R, p, { t: 'report' });
       if (p.goal !== b) { p.goal = b; p.path = route(p, b); p.wait = 0; }
@@ -213,8 +310,8 @@ function think(R, p, now) {
   }
   if (p.alive && p.role === 'anomalia') {
     const near = others.filter(q => sameArea(p,q)), victim = near.find(q => q.role !== 'anomalia' && dist(p,q) < 65);
-    // só ataca quando há poucas testemunhas
-    if (victim && now > p.cd && near.length <= 2) { action(R, p, { t: 'kill' }); p.path = null; p.goal = null; }
+    // só ataca se ninguém estiver olhando
+    if (victim && now > p.cd && !others.some(q => q !== victim && q.role !== 'anomalia' && enxerga(R, q, p))) { action(R, p, { t: 'kill' }); p.path = null; p.goal = null; }
     if (R.played >= 420000 && !p.mon && !crypto.randomInt(100)) action(R, p, { t: 'transform' });
     if (!crypto.randomInt(600)) action(R, p, { t: 'sab', type: pick(['luz','bio']) });
   }
@@ -305,7 +402,7 @@ setInterval(() => rooms.forEach(R => {
   };
   const g = new Map(ps.map(a => [a.id, new Map(ps.filter(b => b !== a).map(b => [b.id, gain(a,b)]))]));
   ps.forEach(me => {
-    const sees = q => (sameArea(me,q) || (dist(me,q) < 500 && !wall(me,q))) && (R.sab?.type !== 'luz' || me.role === 'anomalia' || dist(me,q) < 150);
+    const sees = q => enxerga(R, me, q);
     send(me, {
     t: 'state', clock: Math.floor((R.played || 0)/1000), phase: R.phase, host: R.host, max: R.cfg.max, left: Math.ceil((R.until - now)/1000) || 0,
     me: { alive: me.alive, role: me.role, tasks: me.tasks, busy: me.task ? me.task.id : null, voted: me.voted, cd: Math.max(0, Math.ceil((me.cd - now)/1000)) || 0 },
