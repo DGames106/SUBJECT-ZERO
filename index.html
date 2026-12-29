@@ -49,11 +49,41 @@ body.cena .box,body.cena #bar,body.cena #joy{display:none!important}
 .mob #rel{font-size:13px}
 #mira{position:fixed;top:50%;left:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fffc;box-shadow:0 0 0 2px #0008;pointer-events:none;z-index:2}
 #menu{z-index:6;text-align:center}#menu.trocando h1,#menu.trocando [data-m],#menu.trocando #code,#menu.trocando #name,#menu:not(.trocando) #pronto{display:none}
+:root{--f:#10131f;--l:#2c3350;--d:#9fb4ff;--t:#e9ecf8}
+body{font-family:'Segoe UI',system-ui,sans-serif;color:var(--t)}
+.box{background:linear-gradient(160deg,#171b2cf2,#0b0d16f2);border:1px solid var(--l);border-radius:14px;box-shadow:0 12px 40px #000a,inset 0 1px 0 #ffffff14;padding:14px;backdrop-filter:blur(6px)}
+input,select,button{background:var(--f);color:var(--t);border:1px solid var(--l);border-radius:8px;box-shadow:none;padding:8px 10px}
+button{font-weight:600;transition:.15s}button:hover:enabled{border-color:var(--d);filter:brightness(1.2)}
+[data-m=create],#go{background:linear-gradient(90deg,#4a63d8,#7a5ac8);border:0}
+h1{font:800 42px/1 'Segoe UI',sans-serif;letter-spacing:6px;color:var(--t);text-shadow:0 0 24px #6a7cff;margin:4px 0 14px}
+#menu{width:min(340px,90vw)}#menu #name,#menu [data-m=create],#menu [data-m=quick],#menu #abrir{width:calc(100% - 8px)}
+#opts{width:min(420px,92vw);max-height:88vh;overflow:auto;z-index:9;text-align:center}
+#opts header{display:flex;justify-content:space-between;align-items:center}#opts h3{margin:0}
+#opts nav{display:flex;gap:6px;margin:12px 0}#opts nav button{flex:1}#opts nav button.on{background:#323b66;border-color:var(--d)}
+.linha{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--l);text-align:left}.linha input[type=number]{width:70px}
+#opts{width:min(580px,94vw)}
+#custom{display:flex;gap:14px;align-items:flex-start}
+#custom canvas{position:static;flex:none;width:160px;height:203px;background:radial-gradient(#323b66,#0b0d16);border-radius:12px;border:1px solid var(--l)}
+.campos{flex:1;min-width:0}.campos select{width:60%;min-width:0}
+@media(max-width:520px){#custom{gap:8px;font-size:12px}#custom canvas{width:96px;height:122px}}
+#pronto{display:none}
+#bar button{background:#141829e6;border:1px solid var(--l);border-radius:14px}#bar button:enabled{border-color:var(--d);box-shadow:0 0 10px #6a7cff55}#bar button:disabled{background:#0d0f1acc;color:#6a7090}
+#hud button{margin:3px 2px;padding:5px 8px}
 </style>
-<canvas id="gl"></canvas><canvas id="c"></canvas><div id="fx" hidden></div><div id="rel" hidden></div><div id="mira" hidden></div><div id="task" class="box" hidden></div><div id="opts" class="box" hidden><h3>⚙️ Configurações</h3><p><label><input type="checkbox" id="mob"> Modo mobile</label></p><p><label><input type="checkbox" id="som"> Sons</label></p><button id="fechar">Fechar</button></div><div id="joy" hidden><div id="knob"></div></div><div id="bar" hidden><button data-a="use"><b>✋</b>Usar<small>E</small></button><button data-a="report"><b>📢</b>Reportar<small>R</small></button><button data-a="meeting"><b>🚨</b>Reunião<small>M</small></button><button data-a="kill"><b>🔪</b>Atacar<small>K</small></button><button data-a="lamp"><b>🔦</b>Lanterna<small>F</small></button><button data-a="transform"><b>👹</b>Transformar<small>T</small></button><button data-a="luz"><b>💡</b>Apagar luz<small>1</small></button><button data-a="bio"><b>☣️</b>Vazamento<small>2</small></button><button data-a="vozes"><b>🎙️</b>Vozes<small>Tab</small></button><button data-a="ptt"><b>🗣️</b>Falar</button><button data-a="chat"><b>💬</b>Chat</button><button data-a="cfg"><b>⚙️</b>Opções</button></div>
+<canvas id="gl"></canvas><canvas id="c"></canvas><div id="fx" hidden></div><div id="rel" hidden></div><div id="mira" hidden></div><div id="task" class="box" hidden></div><div id="opts" class="box" hidden><header><h3>Configurações</h3><button id="fechar">✕</button></header>
+<nav><button data-aba="pers">Personagem</button><button data-aba="part">Partida</button><button data-aba="geral">Geral</button></nav>
+<section id="ab_pers"></section>
+<section id="ab_part"><div class="linha">Bots <span><button id="bmenos">−</button> <b id="nbots">0</b> <button id="bmais">+</button></span></div>
+<label class="linha">Anomalias <input id="na" type="number" value="2" min="1" max="3"></label>
+<label class="linha">Jogadores (máximo) <input id="max" type="number" value="16" min="4" max="16"></label>
+<label class="linha">Tarefas por jogador <input id="ntar" type="number" value="4" min="1" max="12"></label>
+<label class="linha">Hora da destruição (min) <input id="doom" type="number" value="7" min="1" max="20"></label>
+<label class="linha">Alcance da voz <input id="range" type="number" value="350" min="150" max="450"></label>
+<label class="linha">Sala pública <input id="pub" type="checkbox"></label><small>Só o host, na sala de espera, altera a partida.</small></section>
+<section id="ab_geral"><label class="linha">Modo mobile <input type="checkbox" id="mob"></label><label class="linha">Sons <input type="checkbox" id="som"></label><label class="linha">Velocidade da câmera <input type="range" id="vel" min=".4" max="2" step=".1"></label></section></div><div id="joy" hidden><div id="knob"></div></div><div id="bar" hidden><button data-a="use"><b>✋</b>Usar<small>E</small></button><button data-a="report"><b>📢</b>Reportar<small>R</small></button><button data-a="meeting"><b>🚨</b>Reunião<small>M</small></button><button data-a="kill"><b>🔪</b>Atacar<small>K</small></button><button data-a="lamp"><b>🔦</b>Lanterna<small>F</small></button><button data-a="transform"><b>👹</b>Transformar<small>T</small></button><button data-a="luz"><b>💡</b>Apagar luz<small>1</small></button><button data-a="bio"><b>☣️</b>Vazamento<small>2</small></button><button data-a="vozes"><b>🎙️</b>Vozes<small>Tab</small></button><button data-a="ptt"><b>🗣️</b>Falar</button><button data-a="chat"><b>💬</b>Chat</button><button data-a="cfg"><b>⚙️</b>Opções</button></div>
 <div id="menu" class="box"><h1>SUBJECT ZERO</h1>
 <input id="name" placeholder="Seu nome" maxlength="14"><br>
-Cor <input id="color" type="color" value="#7ce0b0"> <input type="hidden" id="hat"><br><div id="custom"><canvas id="espelho" width="150" height="190"></canvas><br>Gênero <select id="gen"><option value="0">Masculino</option><option value="1">Feminino</option></select><br>Pele <select id="pele"><option value="0">Muito clara</option><option value="1">Clara</option><option value="2">Média</option><option value="3">Morena</option><option value="4">Escura</option><option value="5">Retinta</option></select><br>Roupa <select id="veste"><option value="0">Jaqueta azul</option><option value="1">Jaleco</option><option value="2">Jaqueta verde</option><option value="3">Uniforme amarelo</option><option value="4">Jaleco rosa</option><option value="5">Jaleco branco</option><option value="6">Roupa roxa</option><option value="7">Polo azul</option><option value="8">Jaleco longo</option><option value="9">Jaleco clássico</option><option value="10">Polo marinho</option></select><br>Acessório <select id="acc"><option value="0">Nenhum</option><option value="1">Óculos</option><option value="2">Bigode</option><option value="3">Fone</option><option value="4">Boné</option><option value="5">Cartola</option><option value="6">Coroa</option><option value="7">Cone</option><option value="8">Mochila</option><option value="9">Máscara de gás</option></select><br>Cabelo <select id="corte"><option value="0">Curto</option><option value="1">Bagunçado</option><option value="2">Longo</option><option value="3">Coque</option><option value="4">Cacheado</option><option value="5">Careca</option></select><br>Cor do cabelo <select id="tinta"><option value="0">Preto</option><option value="1">Castanho</option><option value="2">Castanho claro</option><option value="3">Loiro</option><option value="4">Ruivo</option><option value="5">Roxo</option></select><br><input type="hidden" id="skin"><button id="pronto">Pronto</button></div><br><button data-m="create">Criar sala</button><button data-m="quick">Sala pública</button> <button id="abrir">⚙️ Configurações</button><br>
+Cor <input id="color" type="color" value="#7ce0b0"> <input type="hidden" id="hat"><br><div id="custom"><canvas id="espelho" width="150" height="190"></canvas><div class="campos"><label class="linha">Gênero <select id="gen"><option value="0">Masculino</option><option value="1">Feminino</option></select></label><label class="linha">Pele <select id="pele"><option value="0">Muito clara</option><option value="1">Clara</option><option value="2">Média</option><option value="3">Morena</option><option value="4">Escura</option><option value="5">Retinta</option></select></label><label class="linha">Roupa <select id="veste"><option value="0">Jaqueta azul</option><option value="1">Jaleco</option><option value="2">Jaqueta verde</option><option value="3">Uniforme amarelo</option><option value="4">Jaleco rosa</option><option value="5">Jaleco branco</option><option value="6">Roupa roxa</option><option value="7">Polo azul</option><option value="8">Jaleco longo</option><option value="9">Jaleco clássico</option><option value="10">Polo marinho</option></select></label><label class="linha">Acessório <select id="acc"><option value="0">Nenhum</option><option value="1">Óculos</option><option value="2">Bigode</option><option value="3">Fone</option><option value="4">Boné</option><option value="5">Cartola</option><option value="6">Coroa</option><option value="7">Cone</option><option value="8">Mochila</option><option value="9">Máscara de gás</option></select></label><label class="linha">Cabelo <select id="corte"><option value="0">Curto</option><option value="1">Bagunçado</option><option value="2">Longo</option><option value="3">Coque</option><option value="4">Cacheado</option><option value="5">Careca</option></select></label><label class="linha">Cor do cabelo <select id="tinta"><option value="0">Preto</option><option value="1">Castanho</option><option value="2">Castanho claro</option><option value="3">Loiro</option><option value="4">Ruivo</option><option value="5">Roxo</option></select></label></div><input type="hidden" id="skin"><button id="pronto">Pronto</button></div><br><button data-m="create">Criar sala</button><button data-m="quick">Sala pública</button> <button id="abrir">⚙️ Configurações</button><br>
 <input id="code" placeholder="Código" size="7"><button data-m="join">Entrar em sala</button>
 <br><label><input type="checkbox" id="semmic"> Jogar sem microfone</label><p id="err"></p></div>
 <div id="hud" class="box" hidden></div>
@@ -153,6 +183,7 @@ function fx(icon,title,text,color,sec){
 const INFO={funcionario:['🧪','FUNCIONÁRIO','#7ce0ff'],anomalia:['👾','ANOMALIA','#ff4d6d'],cobaia:['🐹','COBAIA','#ffb000']};
 function transition(a,b){
   if(!a)return;
+  if(b.phase==='reuniao'&&a.phase!=='reuniao'){const eu=b.players.find(p=>p.id===W.id);yaw=Math.atan2(W.button.x-eu.x,W.button.y-eu.y);pitch=0}
   if(cena&&a.phase!==b.phase){setTimeout(()=>transition(a,b),5700);return}
   if(a.phase!==b.phase){
     if(b.phase==='jogo'&&a.phase!=='reuniao'){
@@ -215,15 +246,16 @@ function ui(){
   h+=`<p>🎙️ Microfone: ${mic?'funcionando':micErro||'aguardando permissão'}<br>🔗 Voz conectada: ${ok}/${outros.length}</p>`;
   set('hud',h);
   if($('cfg')&&!$('cfg').innerHTML){
-    $('cfg').innerHTML=`<p>Jogadores <input id="max" type="number" value="16" min="4" max="16"><br>Anomalias <input id="na" type="number" value="2" min="1" max="3"><br>Alcance da voz <input id="range" type="number" value="350" min="150" max="450"><br><label><input id="pub" type="checkbox">Sala pública</label><br><button id="bmais">🤖 + Bot</button><button id="bmenos">− Bot</button><br><button id="go">Iniciar partida</button></p>`;
-    $('bmais').onclick=()=>send({t:'addbot'});$('bmenos').onclick=()=>send({t:'delbot'});
-    $('go').onclick=()=>send({t:'start',max:$('max').value,anomalies:$('na').value,range:$('range').value,pub:$('pub').checked});
+    $('cfg').innerHTML='<button id="aj">⚙️ Ajustes da partida</button><button id="go">▶ Iniciar partida</button>';
+    $('aj').onclick=()=>abrir('part');
+    $('go').onclick=()=>send({t:'start',max:$('max').value,anomalies:$('na').value,range:$('range').value,pub:$('pub').checked,doom:$('doom').value,tasks:$('ntar').value});
   }
+  $('nbots').textContent=S.players.filter(p=>p.name.endsWith('🤖')).length;
   // vozes: silenciar e volume individual (aqui e na reunião)
   const vote=S.phase==='reuniao';$('meet').hidden=!vote&&!keys.tab&&!vozes;
   if(!$('meet').hidden)set('meet',(vote?`<b>Reunião: ${S.left} s</b>`:'<b>Vozes</b>')+S.players.filter(p=>p.id!==W.id).map(p=>`<div>${p.talk?'🔊':''} ${esc(p.name)}${p.alive?'':' ✝'} <button data-off="${p.id}">${off.has(p.id)?'Ouvir':'Silenciar'}</button><input type="range" data-vol="${p.id}" value="${pcs[p.id]?.vol??1}" max="1" step=".1" style="width:60px">${vote&&me.alive&&!me.voted&&p.alive?`<button data-vote="${p.id}">Votar</button>`:''}</div>`).join('')+(vote&&me.alive&&!me.voted?'<button data-vote="skip">Pular voto</button>':''));
 }
-$('hud').onclick=e=>{if(e.target.id==='visu'){if(S.phase!=='lobby'&&S.phase!=='fim')return;const m=$('menu');m.hidden=!m.hidden;m.classList.add('trocando')}const alvo=e.target.dataset.ban;if(alvo&&confirm_(e.target))send({t:'ban',id:alvo});if(e.target.id==='sair'){joined=false;delete sessionStorage.sz_code;delete sessionStorage.sz_token;location.href='/'}if(e.target.id==='inv'){const u=location.origin+'/?sala='+W.code;navigator.clipboard.writeText(u).then(()=>log('Convite copiado. Mande para os amigos.'),()=>log(u))}};
+$('hud').onclick=e=>{if(e.target.id==='visu')abrir('pers');const alvo=e.target.dataset.ban;if(alvo&&confirm_(e.target))send({t:'ban',id:alvo});if(e.target.id==='sair'){joined=false;delete sessionStorage.sz_code;delete sessionStorage.sz_token;location.href='/'}if(e.target.id==='inv'){const u=location.origin+'/?sala='+W.code;navigator.clipboard.writeText(u).then(()=>log('Convite copiado. Mande para os amigos.'),()=>log(u))}};
 $('meet').onclick=e=>{const d=e.target.dataset;if(d.vote)send({t:'vote',id:d.vote});if(d.off)off.has(d.off)?off.delete(d.off):off.add(d.off)};
 $('meet').oninput=e=>{const o=pcs[e.target.dataset.vol];if(o)o.vol=+e.target.value};
 $('chat').onkeydown=e=>{if(e.key==='Enter'){send({t:'chat',text:e.target.value});e.target.value='';e.target.blur()}};
@@ -378,7 +410,7 @@ function montar(){
       const t={'Administração':'tela','Engenharia':'engrenagem','Segurança':'tela','Enfermaria':'remedio','Arquivo':'livros','Biologia':'frascos'}[sala]||'caixa';
       if(sala==='Segurança')for(const d of[-90,-30,30,90])modelo(G,'tela',cx+d,32,cz);else modelo(G,t,cx,32,cz)}
   });
-  marcas=W.stations.map(s=>{const G=zona(s.x,s.y),base=cil(G,22,8,'#8d88b5',s.x,4,s.y);modelo(G,ESTACOES[s.id],s.x,8,s.y);return base});
+  marcas=W.stations.map(s=>{const G=zona(s.x,s.y),base=cil(G,22,8,'#8d88b5',s.x,4,s.y);modelo(G,ESTACOES[s.id%10],s.x,8,s.y);return base});
   const B=zona(W.button.x,W.button.y);cil(B,32,14,'#140e2b',W.button.x,7,W.button.y);cil(B,24,14,'#ff4d6d',W.button.x,18,W.button.y);
   botaoFix=bola(scene,18,'#ffb000',0,40,0);
 }
@@ -500,10 +532,10 @@ function draw(){
   const olho=(me.mon?86:64)+(me.alive?Math.hypot(me.x-m.x,me.y-m.y)>2?Math.sin(t/110)*2:0:20);
   cam.position.set(m.x,olho,m.y);cam.lookAt(m.x+Math.sin(yaw)*Math.cos(pitch),olho+Math.sin(pitch),m.y+Math.cos(yaw)*Math.cos(pitch));gl.render(scene,cam);
   $('rel').hidden=S.phase!=='jogo'&&S.phase!=='reuniao';
-  const solto=S.clock>=420,mm=v=>String(v).padStart(2,'0');
+  const solto=S.clock>=S.doom,mm=v=>String(v).padStart(2,'0');
   $('rel').textContent=mm(Math.floor(S.clock/60))+':'+mm(S.clock%60)+(solto?' ☠ FORMA VERDADEIRA LIBERADA':'');
   if(S.phase==='jogo'&&me.alive&&Math.random()<.002)tone(45+Math.random()*40,2.5,'sawtooth',0,.07,30);
-  if(S.clock>=420&&(S.phase==='jogo'||S.phase==='reuniao'))vermelho(t);
+  if(S.clock>=S.doom&&(S.phase==='jogo'||S.phase==='reuniao'))vermelho(t);
   g.textAlign='center';
   const v=new THREE.Vector3(),rotulo=(texto,x,h,y,cor,tam=14)=>{v.set(x,h,y).project(cam);if(v.z<1)txt(texto,(v.x+1)/2*cv.width,(1-v.y)/2*cv.height,tam,cor)};
   for(const p of S.players)if(p.x!==null&&p.id!==W.id&&!apagao){const q=pos[p.id];rotulo((p.talk?'🔊 ':'')+p.name,q.x,92,q.y,p.mate?'#ff6b85':'#fff')}
@@ -527,7 +559,7 @@ function buttons(me){
   const ok={use:on&&((S.sab&&a&&near(W.fix[S.sab],90))||S.me.tasks.some(t=>!t.done&&near(W.stations[t.id],80))),
     report:on&&a&&S.bodies.some(b=>near(b,110)),meeting:on&&a&&!S.sab&&near(W.button,110),
     kill:on&&a&&!S.me.cd&&S.players.some(p=>p.id!==W.id&&!p.mate&&p.alive&&p.x!==null&&near(p,70)),luz:on&&a&&!S.sab,bio:on&&a&&!S.sab};
-  for(const b of $('bar').children){const n=b.dataset.a;if(n in ok)b.disabled=!ok[n];if(['kill','luz','bio'].includes(n))b.hidden=!(an&&on&&a);if(n==='transform'){b.hidden=!(an&&on&&a&&S.clock>=420)}}
+  for(const b of $('bar').children){const n=b.dataset.a;if(n in ok)b.disabled=!ok[n];if(['kill','luz','bio'].includes(n))b.hidden=!(an&&on&&a);if(n==='transform'){b.hidden=!(an&&on&&a&&S.clock>=S.doom)}}
 }
 // sons gerados pelo navegador
 let ac,quiet=false;
@@ -558,7 +590,7 @@ $('bar').onmousedown=e=>e.preventDefault();
 $('bar').onclick=e=>{
   const n=e.target.closest('button')?.dataset.a;if(!n)return;tone(700,.06,'square',0,.06);
   if(n==='vozes'){vozes=!vozes;ui()}
-  else if(n==='cfg')$('opts').hidden=!$('opts').hidden;
+  else if(n==='cfg'){if($('opts').hidden)abrir('pers');else $('opts').hidden=true}
   else if(n==='chat')document.body.classList.toggle('chat');
   else if(n==='ptt'){}
   else if(n==='luz'||n==='bio')send({t:'sab',type:n});
@@ -571,7 +603,7 @@ setMob(localStorage.sz_mob?localStorage.sz_mob==='1':matchMedia('(pointer:coarse
 quiet=localStorage.sz_quiet==='1';$('som').checked=!quiet;
 $('mob').onchange=e=>setMob(e.target.checked);
 $('som').onchange=e=>{quiet=!e.target.checked;localStorage.sz_quiet=quiet?1:0};
-$('abrir').onclick=()=>$('opts').hidden=false;$('fechar').onclick=()=>$('opts').hidden=true;
+$('abrir').onclick=()=>abrir('pers');$('fechar').onclick=()=>$('opts').hidden=true;
 // joystick
 function joy(e){
   const b=$('joy').getBoundingClientRect(),x=e.clientX-b.left-55,y=e.clientY-b.top-55,n=Math.min(1,40/(Math.hypot(x,y)||1));
@@ -596,7 +628,7 @@ function visual(){
   $('skin').value=PARTES.map(i=>$(i).value).join('.');for(const k of['skin','color'])localStorage['sz_'+k]=$(k).value;
   if(!window.THREE)return;
   if(!esp){esp=new THREE.WebGLRenderer({canvas:$('espelho'),antialias:true,alpha:true});cenaEsp=new THREE.Scene();cenaEsp.add(new THREE.HemisphereLight('#ffffff','#40305a',1));const l=new THREE.DirectionalLight('#fff',.5);l.position.set(1,2,3);cenaEsp.add(l);camEsp=new THREE.PerspectiveCamera(32,150/190,1,600);camEsp.position.set(0,55,160);camEsp.lookAt(0,40,0);
-    (function gira(){requestAnimationFrame(gira);if(!$('menu').hidden&&modeloEsp){modeloEsp.rotation.y=Math.sin(Date.now()/900)*1.4;esp.render(cenaEsp,camEsp)}})()}
+    (function gira(){requestAnimationFrame(gira);if(!$('opts').hidden&&!$('ab_pers').hidden&&modeloEsp){modeloEsp.rotation.y=Math.sin(Date.now()/900)*1.4;esp.render(cenaEsp,camEsp)}})()}
   if(modeloEsp)cenaEsp.remove(modeloEsp);
   const antes=scene;scene=cenaEsp;const b=boneco({name:'eu',skin:$('skin').value,color:$('color').value,hat:'',alive:true});scene=antes;b.feixe.visible=false;modeloEsp=b.G;
 }
@@ -604,6 +636,17 @@ function visual(){
 for(const i of[...PARTES,'color'])$(i).onchange=()=>{visual();if(joined)send({t:'look',skin:$('skin').value,color:$('color').value})};
 $('pronto').onclick=()=>$('menu').hidden=true;
 visual();
+function abrir(aba){
+  $('opts').hidden=false;document.exitPointerLock?.();
+  for(const x of['pers','part','geral'])$('ab_'+x).hidden=x!==aba;
+  document.querySelectorAll('[data-aba]').forEach(b=>b.classList.toggle('on',b.dataset.aba===aba));
+}
+document.querySelectorAll('[data-aba]').forEach(b=>b.onclick=()=>abrir(b.dataset.aba));
+$('ab_pers').append($('custom'));
+const linhaCor=document.createElement('label');linhaCor.textContent='Cor de destaque ';linhaCor.append($('color'));linhaCor.className='linha';document.querySelector('.campos').append(linhaCor);
+$('bmais').onclick=()=>send({t:'addbot'});$('bmenos').onclick=()=>send({t:'delbot'});
+for(const i of['na','max','ntar','doom','range']){$(i).value=localStorage['sz_'+i]||$(i).value;$(i).onchange=()=>localStorage['sz_'+i]=$(i).value}
+$('vel').value=sens;$('vel').oninput=e=>{sens=+e.target.value;localStorage.sz_sens=sens};
 const sala=new URLSearchParams(location.search).get('sala');
 if(sala){$('code').value=sala;document.querySelector('[data-m=create]').hidden=document.querySelector('[data-m=quick]').hidden=true}
 if(sessionStorage.sz_code&&(!sala||sala===sessionStorage.sz_code))connect('join',sessionStorage.sz_code);
