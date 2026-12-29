@@ -68,6 +68,7 @@ h1{font:800 42px/1 'Segoe UI',sans-serif;letter-spacing:6px;color:var(--t);text-
 @media(max-width:520px){#custom{gap:8px;font-size:12px}#custom canvas{width:96px;height:122px}}
 #pronto{display:none}
 #bar button{background:#141829e6;border:1px solid var(--l);border-radius:14px}#bar button:enabled{border-color:var(--d);box-shadow:0 0 10px #6a7cff55}#bar button:disabled{background:#0d0f1acc;color:#6a7090}
+#bar .solto:enabled{background:#7a0d1c;border-color:#ff5a6e;box-shadow:0 0 16px #ff2a44aa}.mob #bar [data-a=transform]:disabled small{display:block}
 #hud button{margin:3px 2px;padding:5px 8px}
 </style>
 <canvas id="gl"></canvas><canvas id="c"></canvas><div id="fx" hidden></div><div id="rel" hidden></div><div id="mira" hidden></div><div id="task" class="box" hidden></div><div id="opts" class="box" hidden><header><h3>Configurações</h3><button id="fechar">✕</button></header>
@@ -232,7 +233,7 @@ function tasks(m){
   }
 }
 function set(el,html){if(last[el]!==html)$(el).innerHTML=last[el]=html}
-const R={funcionario:'Funcionário: faça as tarefas e ache as anomalias.',anomalia:'Anomalia: K elimina, 1 apaga a luz, 2 vaza biológico.',cobaia:'Cobaia: faça a votação descartar você.'};
+const R={funcionario:'Funcionário: faça as tarefas e ache as anomalias.',anomalia:'Anomalia: K elimina, 1 apaga a luz, 2 vaza biológico, T vira monstro na hora da destruição.',cobaia:'Cobaia: faça a votação descartar você.'};
 function ui(){
   const me=S.me;let h=`Sala <b>${W.code}</b> (${S.players.length}/${S.max}) <button id="inv">Copiar convite</button> <button id="sair">Sair</button> <button id="visu">Visual</button><br>`;
   if(S.phase==='lobby'||S.phase==='fim'){
@@ -580,8 +581,11 @@ function buttons(me){
   const near=(o,d)=>Math.hypot(o.x-me.x,o.y-me.y)<d,on=S.phase==='jogo',a=S.me.alive,an=S.me.role==='anomalia';
   const ok={use:on&&((S.sab&&a&&near(W.fix[S.sab],90))||S.me.tasks.some(t=>!t.done&&near(W.stations[t.id],80))),
     report:on&&a&&S.bodies.some(b=>near(b,110)),meeting:on&&a&&!S.sab&&near(W.button,110),
-    kill:on&&a&&!S.me.cd&&S.players.some(p=>p.id!==W.id&&!p.mate&&p.alive&&p.x!==null&&near(p,70)),luz:on&&a&&!S.sab,bio:on&&a&&!S.sab};
-  for(const b of $('bar').children){const n=b.dataset.a;if(n in ok)b.disabled=!ok[n];if(['kill','luz','bio'].includes(n))b.hidden=!(an&&on&&a);if(n==='transform'){b.hidden=!(an&&on&&a&&S.clock>=S.doom)}}
+    kill:on&&a&&!S.me.cd&&S.players.some(p=>p.id!==W.id&&!p.mate&&p.alive&&p.x!==null&&near(p,70)),luz:on&&a&&!S.sab,bio:on&&a&&!S.sab,transform:on&&a&&S.clock>=S.doom};
+  for(const b of $('bar').children){const n=b.dataset.a;if(n in ok)b.disabled=!ok[n];if(['kill','luz','bio','transform'].includes(n))b.hidden=!(an&&on&&a);if(n==='transform'){
+    // antes da hora mostra a contagem; depois alterna entre virar monstro e voltar
+    const f=S.doom-S.clock,txt=f>0?`<b>⏳</b>Monstro<small>${Math.floor(f/60)}:${String(f%60).padStart(2,'0')}</small>`:me.mon?'<b>🧍</b>Voltar<small>T</small>':'<b>👹</b>Transformar<small>T</small>';
+    if(b.dataset.txt!==txt)b.innerHTML=b.dataset.txt=txt;b.classList.toggle('solto',f<=0&&!me.mon)}}
 }
 // sons gerados pelo navegador
 let ac,quiet=false;

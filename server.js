@@ -38,6 +38,9 @@ const ST = [
 ].map(([name,x,y], id) => ({ id, name, x, y }));
 const BUTTON = { x: 1200, y: 800 }, FIX = { luz: { x: 400, y: 1130 }, bio: { x: 400, y: 180 } };
 
+// hora da destruição (ms de jogo): a partir dela as anomalias podem virar monstro
+const DOOM = 420000, liberado = R => R.played >= (R.cfg.doom || DOOM);
+
 const rooms = new Map();
 const inside = (x, y) => MAP.some(([a,b,w,h]) => x >= a && x <= a+w && y >= b && y <= b+h);
 const free = (x, y) => inside(x-12, y) && inside(x+12, y) && inside(x, y-12) && inside(x, y+12) && !SOLID.some(([a,b,w,h]) => x > a-16 && x < a+w+16 && y > b-12 && y < b+h+12);
@@ -60,7 +63,7 @@ function enxerga(R, me, q) {
 function start(R) {
   R.players.forEach(p => { p.m = null; });
   R.played = 0;
-  R.players.forEach(p => { p.mon = false; if (!p.ws && !p.bot) R.players.delete(p.id); p.path = p.goal = null; p.wait = 0; });
+  R.players.forEach(p => { p.mon = false; p.monAt = 0; if (!p.ws && !p.bot) R.players.delete(p.id); p.path = p.goal = null; p.wait = 0; });
   const list = shuffle([...R.players.values()]);
   const nA = Math.min(R.cfg.anomalies, Math.floor((list.length-1)/2));
   list.forEach((p, i) => Object.assign(p, {
@@ -100,7 +103,7 @@ function tally(R) {
   const [first, second] = Object.entries(n).sort((a,b) => b[1]-a[1]);
   const out = first && first[0] !== 'skip' && first[1] !== second?.[1] ? R.players.get(first[0]) : null;
   R.phase = 'jogo';
-  R.players.forEach(p => { p.cd = Date.now() + R.cfg.cooldown*1000; });
+  R.players.forEach(p => { p.cd = Date.now() + R.cfg.cooldown*1000; p.monAt = Date.now() + 3000 + crypto.randomInt(5000); });
   if (!out) return all(R, { t: 'log', text: 'Ninguém foi contido. A IA finge estar aliviada.' });
   out.alive = false;
   all(R, { t: 'log', text: `${out.name} foi trancado na câmara de descarte.` });
@@ -121,7 +124,7 @@ function action(R, p, m) {
     R.players.forEach(q => { if (R.phase === 'lobby' || R.phase === 'fim' || (p.alive && R.phase === 'reuniao') || (!p.alive && !q.alive)) send(q, { t: 'log', text: `${p.alive?'':'[morto] '}${p.name}: ${text}` }); });
   }
   else if (m.t === 'start' && p.id === R.host && (R.phase === 'lobby' || R.phase === 'fim')) {
-    R.cfg = { max: Math.min(16, Math.max(4, +m.max||12)), anomalies: Math.min(3, Math.max(1, +m.anomalies||2)), cooldown: 25, range: Math.min(450, Math.max(150, +m.range||350)) };
+    R.cfg = { max: Math.min(16, Math.max(4, +m.max||12)), anomalies: Math.min(3, Math.max(1, +m.anomalies||2)), cooldown: 25, doom: Math.min(20, Math.max(1, +m.doom||7))*60000, range: Math.min(450, Math.max(150, +m.range||350)) };
     R.pub = !!m.pub;
     if ([...R.players.values()].filter(q => q.ws || q.bot).length >= 4) start(R); else send(p, { t: 'log', text: 'São necessários pelo menos 4 jogadores.' });
   }
@@ -147,7 +150,7 @@ function action(R, p, m) {
     if (p.task && now - p.task.from > 1500 && dist(p, ST[p.task.id]) < 80) { p.tasks.find(t => t.id === p.task.id).done = true; p.task = null; }
   }
   else if (!p.alive) return;
-  else if (m.t === 'transform' && p.role === 'anomalia' && R.played >= 420000) { p.mon = !p.mon; if (p.mon) testemunhar(R, p); }
+  else if (m.t === 'transform' && p.role === 'anomalia' && liberado(R)) { p.mon = !p.mon; if (p.mon) testemunhar(R, p); }
   else if (m.t === 'kill' && p.role === 'anomalia' && now > p.cd) {
     const q = [...R.players.values()].find(q => q.alive && q.role !== 'anomalia' && dist(p,q) < 70 && !wall(p,q));
     if (q) { q.alive = false; q.task = null; send(q, { t: 'morte', by: { name: p.name, color: p.color, hat: p.hat } }); p.cd = now + R.cfg.cooldown*1000; R.bodies.push({ x: q.x, y: q.y, name: q.name, color: q.color, skin: q.skin, id: q.id, t: now }); testemunhar(R, p, q); }
@@ -188,7 +191,7 @@ function route(from, to) {
   return [];
 }
 function walk(p) {
-  let left = 11;
+  let left = p.mon ? 14 : 11;
   if (p.path?.[0]) p.yaw = Math.atan2(p.path[0].x - p.x, p.path[0].y - p.y) || p.yaw;
   while (p.path?.length && left > 0) {
     const n = p.path[0], d = dist(p, n);
@@ -312,7 +315,8 @@ function think(R, p, now) {
     const near = others.filter(q => sameArea(p,q)), victim = near.find(q => q.role !== 'anomalia' && dist(p,q) < 65);
     // só ataca se ninguém estiver olhando
     if (victim && now > p.cd && !others.some(q => q !== victim && q.role !== 'anomalia' && enxerga(R, q, p))) { action(R, p, { t: 'kill' }); p.path = null; p.goal = null; }
-    if (R.played >= 420000 && !p.mon && !crypto.randomInt(100)) action(R, p, { t: 'transform' });
+    // vira monstro assim que chega a hora; depois de uma reunião, espera alguns segundos
+    if (liberado(R) && !p.mon && now > (p.monAt || 0)) action(R, p, { t: 'transform' });
     if (!crypto.randomInt(600)) action(R, p, { t: 'sab', type: pick(['luz','bio']) });
   }
   if (R.sab && p.alive && p.role !== 'anomalia' && p.name < 'M') {
@@ -404,7 +408,7 @@ setInterval(() => rooms.forEach(R => {
   ps.forEach(me => {
     const sees = q => enxerga(R, me, q);
     send(me, {
-    t: 'state', clock: Math.floor((R.played || 0)/1000), phase: R.phase, host: R.host, max: R.cfg.max, left: Math.ceil((R.until - now)/1000) || 0,
+    t: 'state', clock: Math.floor((R.played || 0)/1000), doom: (R.cfg.doom || DOOM)/1000, phase: R.phase, host: R.host, max: R.cfg.max, left: Math.ceil((R.until - now)/1000) || 0,
     me: { alive: me.alive, role: me.role, tasks: me.tasks, busy: me.task ? me.task.id : null, voted: me.voted, cd: Math.max(0, Math.ceil((me.cd - now)/1000)) || 0 },
     sab: R.sab?.type, result: R.phase === 'fim' || R.phase === 'lobby' ? R.result : null,
     bodies: R.bodies.filter(b => !me.alive || sees(b)),
