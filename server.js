@@ -103,7 +103,8 @@ function action(R, p, m) {
   else if (m.t === 'lamp') p.lamp = p.lamp === false;
   else if (m.t === 'talk') p.talk = !!m.on;
   else if (m.t === 'rtc') { const q = R.players.get(m.to); if (q) send(q, { t: 'rtc', from: p.id, data: m.data }); }
-  else if (m.t === 'look') { p.color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : p.color; p.hat = String(m.hat||'').slice(0,4); const k = Number(m.skin); p.skin = m.skin !== '' && k >= 0 && k <= 10 ? Math.floor(k) : undefined; }
+  else if (m.t === 'mira') { p.yaw = +m.y || 0; p.pitch = Math.max(-1.45, Math.min(1.45, +m.p || 0)); }
+  else if (m.t === 'look' && (R.phase === 'lobby' || R.phase === 'fim')) { p.color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : p.color; p.hat = ''; if (/^\d{1,2}(\.\d{1,2}){5}$/.test(m.skin)) p.skin = m.skin; }
   else if (m.t === 'chat') {
     const text = String(m.text||'').slice(0,160);
     R.players.forEach(q => { if (R.phase === 'lobby' || R.phase === 'fim' || (p.alive && R.phase === 'reuniao') || (!p.alive && !q.alive)) send(q, { t: 'log', text: `${p.alive?'':'[morto] '}${p.name}: ${text}` }); });
@@ -155,8 +156,8 @@ const CORES = ['#ff5e5e','#ffa13d','#ffe14d','#7ce06a','#4de1d2','#5aa0ff','#9d7
 function addBot(R) {
   if (R.players.size >= (R.cfg.max || 16)) return;
   const used = [...R.players.values()].map(p => p.name), name = pick(NOMES.filter(n => !used.includes(n + ' 🤖')));
-  const id = 'bot-' + crypto.randomUUID().slice(0,6), skin = crypto.randomInt(11);
-  R.players.set(id, { id, skin, bot: true, name: name + ' 🤖', color: pick(CORES), hat: pick(['','','🎩','👑','🧠','🐙','🍳','🚧']), ...lobbySpot(), dx: 0, dy: 0, alive: true, tasks: [] });
+  const id = 'bot-' + crypto.randomUUID().slice(0,6), skin = [2,6,11,10,6,5].map(n => crypto.randomInt(n)).join('.');
+  R.players.set(id, { id, skin, bot: true, name: name + ' 🤖', color: pick(CORES), hat: '', ...lobbySpot(), dx: 0, dy: 0, alive: true, tasks: [] });
 }
 // caminho até o destino, desviando de paredes e objetos (busca em largura numa grade)
 function route(from, to) {
@@ -304,7 +305,7 @@ setInterval(() => rooms.forEach(R => {
   };
   const g = new Map(ps.map(a => [a.id, new Map(ps.filter(b => b !== a).map(b => [b.id, gain(a,b)]))]));
   ps.forEach(me => {
-    const sees = q => sameArea(me,q) && (R.sab?.type !== 'luz' || me.role === 'anomalia' || dist(me,q) < 150);
+    const sees = q => (sameArea(me,q) || (dist(me,q) < 500 && !wall(me,q))) && (R.sab?.type !== 'luz' || me.role === 'anomalia' || dist(me,q) < 150);
     send(me, {
     t: 'state', clock: Math.floor((R.played || 0)/1000), phase: R.phase, host: R.host, max: R.cfg.max, left: Math.ceil((R.until - now)/1000) || 0,
     me: { alive: me.alive, role: me.role, tasks: me.tasks, busy: me.task ? me.task.id : null, voted: me.voted, cd: Math.max(0, Math.ceil((me.cd - now)/1000)) || 0 },
@@ -316,7 +317,7 @@ setInterval(() => rooms.forEach(R => {
       // fantasmas só aparecem para mortos
       const see = !playing || q === me || !me.alive || (q.alive && (R.phase === 'reuniao' || sees(q)));
       return { id: q.id, name: q.name, color: q.color, hat: q.hat, on: !!q.ws, alive: R.phase === 'jogo' && me.alive && q !== me ? true : q.alive,
-        x: see ? q.x : null, y: see ? q.y : null, talk: see && q.talk, mon: see && !!q.mon, skin: q.skin, lamp: q.lamp !== false, mate: me.role === 'anomalia' && q.role === 'anomalia' };
+        x: see ? q.x : null, y: see ? q.y : null, talk: see && q.talk, mon: see && !!q.mon, skin: q.skin, yaw: see ? q.yaw : null, pitch: see ? q.pitch : 0, lamp: q.lamp !== false, mate: me.role === 'anomalia' && q.role === 'anomalia' };
     }),
     hear: Object.fromEntries(g.get(me.id)),
     to: ps.filter(q => q !== me && g.get(q.id).get(me.id) > 0).map(q => q.id)
